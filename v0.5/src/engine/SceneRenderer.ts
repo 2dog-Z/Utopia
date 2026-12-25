@@ -854,6 +854,19 @@ export class SceneRenderer {
 
   private lastSyncedMapSize = 64;
   private currentAtmosphere: AtmospherePreset = 'noon';
+  private autoDayNight = true;
+  /** 视觉昼夜循环相位（0=晨光, 0.25=正午, 0.50=暖黄昏, 0.75=静谧夜景），完全与仿真流速解耦 */
+  private dayNightPhase = 0.25;
+  private lastCycleIsDark = false;
+  private onAutoAtmosphereCallback?: (preset: AtmospherePreset) => void;
+
+  public setAutoDayNight(enabled: boolean): void {
+    this.autoDayNight = enabled;
+  }
+
+  public setOnAutoAtmosphere(cb: (preset: AtmospherePreset) => void): void {
+    this.onAutoAtmosphereCallback = cb;
+  }
 
   public syncSnapshot(snapshot: RenderSnapshot): void {
     this.latestSnapshot = snapshot;
@@ -907,7 +920,17 @@ export class SceneRenderer {
 
   public setAtmosphere(preset: AtmospherePreset): void {
     this.currentAtmosphere = preset;
+    const phaseMap: Record<AtmospherePreset, number> = {
+      morning: 0.0,
+      noon: 0.25,
+      dusk: 0.5,
+      night: 0.75,
+    };
+    if (!this.autoDayNight) {
+      this.dayNightPhase = phaseMap[preset];
+    }
     const cfg = ATMOSPHERE_CONFIGS[preset];
+    this.lastCycleIsDark = cfg.isDark;
     this.scene.background = new THREE.Color(cfg.bgHex);
     this.scene.fog = new THREE.Fog(
       cfg.fogHex,
@@ -1737,12 +1760,67 @@ export class SceneRenderer {
     this.cameraRig.resize(w, h);
   };
 
+  private updateDayNightCycle(dt: number): void {
+    if (!this.autoDayNight) return;
+    // 现实时间 240 秒（4 分钟）平滑循环一整天，加速仿真 4x 时绝不闪烁
+    this.dayNightPhase = (this.dayNightPhase + dt / 240) % 1;
+    const order: AtmospherePreset[] = ['morning', 'noon', 'dusk', 'night'];
+    const scaled = this.dayNightPhase * 4;
+    const idxA = Math.floor(scaled) % 4;
+    const idxB = (idxA + 1) % 4;
+    const t = scaled - Math.floor(scaled);
+    const smoothT = t * t * (3 - 2 * t);
+
+    const a = ATMOSPHERE_CONFIGS[order[idxA]];
+    const b = ATMOSPHERE_CONFIGS[order[idxB]];
+
+    const bg = new THREE.Color(a.bgHex).lerp(new THREE.Color(b.bgHex), smoothT);
+    const fogCol = new THREE.Color(a.fogHex).lerp(new THREE.Color(b.fogHex), smoothT);
+    const sunCol = new THREE.Color(a.sunColor).lerp(new THREE.Color(b.sunColor), smoothT);
+    const hemiSky = new THREE.Color(a.hemiSky).lerp(new THREE.Color(b.hemiSky), smoothT);
+    const hemiGround = new THREE.Color(a.hemiGround).lerp(new THREE.Color(b.hemiGround), smoothT);
+
+    this.scene.background = bg;
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.copy(fogCol);
+    }
+    this.sunLight.color.copy(sunCol);
+    this.sunLight.intensity = a.sunIntensity + (b.sunIntensity - a.sunIntensity) * smoothT;
+    this.sunLight.position.set(
+      a.sunPosition[0] + (b.sunPosition[0] - a.sunPosition[0]) * smoothT,
+      a.sunPosition[1] + (b.sunPosition[1] - a.sunPosition[1]) * smoothT,
+      a.sunPosition[2] + (b.sunPosition[2] - a.sunPosition[2]) * smoothT,
+    );
+    this.hemiLight.color.copy(hemiSky);
+    this.hemiLight.groundColor.copy(hemiGround);
+    this.hemiLight.intensity = a.hemiIntensity + (b.hemiIntensity - a.hemiIntensity) * smoothT;
+
+    const emissive = a.emissiveBoost + (b.emissiveBoost - a.emissiveBoost) * smoothT;
+    const warmTarget = Math.max(0, (emissive - 0.15) * 18);
+    for (const pl of this.cityWarmLights) pl.intensity = warmTarget;
+
+    const isDarkNow = this.dayNightPhase >= 0.64 && this.dayNightPhase < 0.92;
+    this.buildingLayer.setAtmosphere(isDarkNow, emissive);
+    if (isDarkNow !== this.lastCycleIsDark) {
+      this.lastCycleIsDark = isDarkNow;
+      this.terrainLayer.setAtmosphere(isDarkNow);
+      this.roadTransitLayer.setAtmosphere(isDarkNow);
+    }
+
+    const nearestPreset = order[Math.round(scaled) % 4];
+    if (nearestPreset !== this.currentAtmosphere) {
+      this.currentAtmosphere = nearestPreset;
+      this.onAutoAtmosphereCallback?.(nearestPreset);
+    }
+  }
+
   private loop = () => {
     this.rafId = requestAnimationFrame(this.loop);
     const now = performance.now();
     const dt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
 
+    this.updateDayNightCycle(dt);
     this.cameraRig.update(dt);
     this.buildingLayer.update(dt, this.cameraRig.getExtrudeFactor());
     this.roadTransitLayer.update(dt, this.simSpeed);

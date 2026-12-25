@@ -28,7 +28,11 @@ export class BuildingLayer {
 
   private accentGlowMat: THREE.MeshStandardMaterial;
   private officeGlowMat: THREE.MeshStandardMaterial;
+  private planOutlineMat: THREE.LineBasicMaterial;
+  private planShadowMat: THREE.MeshBasicMaterial;
   private roofPrismGeo: THREE.BufferGeometry;
+  private isUnderground = false;
+  private isDark = false;
 
   constructor() {
     const resFacadeTex = this.createResidentialFacadeTex();
@@ -141,6 +145,19 @@ export class BuildingLayer {
       roughness: 0.3,
       transparent: true,
       opacity: 1.0,
+    });
+
+    this.planOutlineMat = new THREE.LineBasicMaterial({
+      color: new THREE.Color('#8E8678'),
+      transparent: true,
+      opacity: 0.46,
+      depthWrite: false,
+    });
+    this.planShadowMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#6B6357'),
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
     });
 
     this.roofPrismGeo = this.createPitchedRoofGeometry();
@@ -398,6 +415,29 @@ export class BuildingLayer {
       addPart(new THREE.BoxGeometry(w, h, d), boxMats, 0, h / 2, 0);
     }
 
+    // 2D 建筑制图极细描边 + 柔和纸艺微投影（仅在 2D 俯视下柔和显现，切 3D 自动淡出，不破坏治愈画风）
+    const hw = w / 2;
+    const hd = d / 2;
+    const outlinePts = [
+      new THREE.Vector3(-hw, h + 0.02, -hd),
+      new THREE.Vector3(hw, h + 0.02, -hd),
+      new THREE.Vector3(hw, h + 0.02, hd),
+      new THREE.Vector3(-hw, h + 0.02, hd),
+    ];
+    const outlineLine = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(outlinePts),
+      this.planOutlineMat,
+    );
+    outlineLine.renderOrder = 6;
+    g.add(outlineLine);
+
+    const shadowGeo = new THREE.PlaneGeometry(w * 1.04, d * 1.04);
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMesh = new THREE.Mesh(shadowGeo, this.planShadowMat);
+    shadowMesh.position.set(0.11, 0.006, 0.13);
+    shadowMesh.renderOrder = 4;
+    g.add(shadowMesh);
+
     return g;
   }
 
@@ -408,9 +448,22 @@ export class BuildingLayer {
       const scaleY = Math.max(0.03, extrudeFactor * entry.currentGrowth);
       entry.wrapper.scale.set(1, scaleY, 1);
     }
+
+    // 随 2D ↔ 2.5D 平滑交叉淡入/淡出制图描边与纸艺微投影（2D 时清晰锐利，3D 时交由真实阴影接管）
+    const planWeight = Math.max(0, Math.min(1, 1 - (extrudeFactor - 0.04) / 0.52));
+    if (this.isUnderground) {
+      this.planOutlineMat.opacity = 0.06;
+      this.planShadowMat.opacity = 0;
+    } else {
+      this.planOutlineMat.opacity = this.isDark
+        ? 0.08 + planWeight * 0.24
+        : 0.06 + planWeight * 0.42;
+      this.planShadowMat.opacity = this.isDark ? 0 : planWeight * 0.145;
+    }
   }
 
   public setUndergroundMode(underground: boolean): void {
+    this.isUnderground = underground;
     const op = underground ? 0.16 : 1.0;
     const dw = !underground;
     for (const [key, mat] of Object.entries(this.roofMaterials)) {
@@ -429,6 +482,8 @@ export class BuildingLayer {
   }
 
   public setAtmosphere(isDark: boolean, emissiveBoost: number): void {
+    this.isDark = isDark;
+    this.planOutlineMat.color.set(isDark ? '#647996' : '#8E8678');
     const setPair = (key: string, darkHex: string, lightHex: string) => {
       const hex = isDark ? darkHex : lightHex;
       this.roofMaterials[key].color.set(hex);

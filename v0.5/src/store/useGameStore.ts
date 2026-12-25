@@ -34,6 +34,7 @@ interface GameStoreState {
   viewMode: ViewMode;
   undergroundMode: boolean;
   atmosphere: AtmospherePreset;
+  autoDayNight: boolean;
   overlay: OverlayMode;
   quality: QualityPreset;
   pureView: boolean;
@@ -61,7 +62,9 @@ interface GameStoreState {
   toggleViewMode: () => void;
   setUndergroundMode: (on: boolean) => void;
   toggleUndergroundMode: () => void;
-  setAtmosphere: (preset: AtmospherePreset) => void;
+  setAtmosphere: (preset: AtmospherePreset, fromAutoCycle?: boolean) => void;
+  setAutoDayNight: (enabled: boolean) => void;
+  toggleAutoDayNight: () => void;
   setOverlay: (overlay: OverlayMode) => void;
   setQuality: (quality: QualityPreset) => void;
   togglePureView: () => void;
@@ -100,6 +103,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   viewMode: '2d',
   undergroundMode: false,
   atmosphere: 'noon',
+  autoDayNight: true,
   overlay: 'none',
   quality: 'high',
   pureView: false,
@@ -167,7 +171,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   toggleViewMode: () => set((s) => ({ viewMode: s.viewMode === '2d' ? '3d' : '2d' })),
   setUndergroundMode: (undergroundMode) => set({ undergroundMode }),
   toggleUndergroundMode: () => set((s) => ({ undergroundMode: !s.undergroundMode })),
-  setAtmosphere: (atmosphere) => set({ atmosphere }),
+  setAtmosphere: (atmosphere, fromAutoCycle = false) =>
+    set((s) => ({ atmosphere, autoDayNight: fromAutoCycle ? s.autoDayNight : false })),
+  setAutoDayNight: (autoDayNight) => set({ autoDayNight }),
+  toggleAutoDayNight: () => set((s) => ({ autoDayNight: !s.autoDayNight })),
   setOverlay: (overlay) => set({ overlay }),
   setQuality: (quality) => set({ quality }),
   togglePureView: () => set((s) => ({ pureView: !s.pureView })),

@@ -18,6 +18,7 @@ export function App() {
   const viewMode = useGameStore((s) => s.viewMode);
   const undergroundMode = useGameStore((s) => s.undergroundMode);
   const atmosphere = useGameStore((s) => s.atmosphere);
+  const autoDayNight = useGameStore((s) => s.autoDayNight);
   const overlay = useGameStore((s) => s.overlay);
   const quality = useGameStore((s) => s.quality);
   const speed = useGameStore((s) => s.speed);
@@ -101,6 +102,9 @@ export function App() {
       },
     });
     renderer.cameraRig.setOnAzimuthChange((deg) => setAzimuthDeg(deg));
+    renderer.setOnAutoAtmosphere((preset) => {
+      useGameStore.getState().setAtmosphere(preset, true);
+    });
 
     const cur = useGameStore.getState().snapshot;
     if (cur) renderer.syncSnapshot(cur);
@@ -173,8 +177,14 @@ export function App() {
   }, [undergroundMode]);
 
   useEffect(() => {
-    rendererRef.current?.setAtmosphere(atmosphere);
-  }, [atmosphere]);
+    rendererRef.current?.setAutoDayNight(autoDayNight);
+  }, [autoDayNight]);
+
+  useEffect(() => {
+    if (!autoDayNight) {
+      rendererRef.current?.setAtmosphere(atmosphere);
+    }
+  }, [atmosphere, autoDayNight]);
 
   useEffect(() => {
     rendererRef.current?.setOverlay(overlay);

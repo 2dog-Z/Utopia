@@ -59,7 +59,9 @@ export function ViewportControls({ azimuthDeg, onResetNorth }: ViewportControlsP
   const undergroundMode = useGameStore((s) => s.undergroundMode);
   const toggleUndergroundMode = useGameStore((s) => s.toggleUndergroundMode);
   const atmosphere = useGameStore((s) => s.atmosphere);
+  const autoDayNight = useGameStore((s) => s.autoDayNight);
   const setAtmosphere = useGameStore((s) => s.setAtmosphere);
+  const toggleAutoDayNight = useGameStore((s) => s.toggleAutoDayNight);
   const overlay = useGameStore((s) => s.overlay);
   const setOverlay = useGameStore((s) => s.setOverlay);
   const quality = useGameStore((s) => s.quality);
@@ -258,9 +260,27 @@ export function ViewportControls({ azimuthDeg, onResetNorth }: ViewportControlsP
             <div
               className={`mr-1 flex flex-col gap-1 rounded-2xl border p-1.5 shadow-lg backdrop-blur-md ${glass}`}
             >
+              <button
+                type="button"
+                onClick={toggleAutoDayNight}
+                className={`mb-0.5 flex items-center justify-between gap-2.5 whitespace-nowrap rounded-xl border-b border-current/10 px-3 py-1.5 text-xs font-medium transition ${
+                  autoDayNight
+                    ? isDark
+                      ? 'bg-teal-500/20 text-teal-300'
+                      : 'bg-teal-500/15 text-teal-700'
+                    : 'opacity-75 hover:bg-black/5 hover:opacity-100'
+                }`}
+              >
+                <span>自然昼夜流逝</span>
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    autoDayNight ? 'bg-teal-500' : 'bg-slate-400/50'
+                  }`}
+                />
+              </button>
               {(Object.keys(ATMOSPHERE_CONFIGS) as AtmospherePreset[]).map((key) => {
                 const Icon = ATMOSPHERE_ICONS[key];
-                const active = atmosphere === key;
+                const active = atmosphere === key && !autoDayNight;
                 return (
                   <button
                     key={key}
@@ -271,7 +291,9 @@ export function ViewportControls({ azimuthDeg, onResetNorth }: ViewportControlsP
                     }}
                     className={`flex items-center gap-2 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-medium transition ${
                       active
-                        ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                        ? isDark
+                          ? 'bg-amber-500/20 text-amber-300'
+                          : 'bg-amber-500/20 text-amber-700'
                         : 'opacity-80 hover:bg-black/5 hover:opacity-100'
                     }`}
                   >
