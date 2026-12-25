@@ -51,6 +51,7 @@ export class RoadTransitLayer {
   private showBusRoutes = false;
   private isDark = false;
   private isUnderground = false;
+  private isBusFocus = false;
   private overlay: OverlayMode = 'none';
   private quality: QualityPreset = 'high';
   private terrain: TerrainSnapshot | null = null;
@@ -211,8 +212,8 @@ export class RoadTransitLayer {
   }
 
   private getRoadSurfaceHex(vcRatio: number, tier: RoadSegmentRenderItem['tier']): string {
-    // 地下地铁视图下关闭一切道路拥堵/热力染色，统一素灰底色，避免干扰地下轨交线路视觉判断
-    if (this.isUnderground) {
+    // 地下地铁视图或公交线路透视视图下，关闭道路拥堵/热力染色，统一素灰底色，让轨交/公交线路一眼清晰
+    if (this.isUnderground || this.isBusFocus) {
       return this.isDark ? '#3B4B63' : '#DCD8CF';
     }
     if (vcRatio >= BALANCE.sim.vcSevereThreshold) return PALETTE.trafficCongested;
@@ -870,30 +871,32 @@ export class RoadTransitLayer {
   }
 
   private refreshJunctionColors(): void {
-    const op = this.isUnderground ? 0.26 : 1.0;
+    const dim = this.isUnderground || this.isBusFocus;
+    const op = dim ? 0.22 : 1.0;
     for (const j of this.junctionMeshes) {
       const mat = j.mesh.material as THREE.MeshStandardMaterial;
       mat.color.set(this.getRoadSurfaceHex(j.vcRatio, j.tier));
       mat.opacity = op;
-      mat.depthWrite = !this.isUnderground;
+      mat.depthWrite = !dim;
     }
   }
 
-  public setUndergroundMode(underground: boolean): void {
-    this.isUnderground = underground;
-    this.undergroundMetroGroup.visible = underground;
-    const roadOp = underground ? 0.22 : 1.0;
+  private applySurfaceDimming(): void {
+    const dim = this.isUnderground || this.isBusFocus;
+    this.undergroundMetroGroup.visible = this.isUnderground;
+    const roadOp = dim ? 0.22 : 1.0;
     for (const v of this.roads.values()) {
       this.updateRoadColor(v);
       v.surfaceMat.opacity = roadOp;
-      v.surfaceMat.depthWrite = !underground;
+      v.surfaceMat.depthWrite = !dim;
       v.strokeMat.opacity = roadOp;
-      v.strokeMat.depthWrite = !underground;
+      v.strokeMat.depthWrite = !dim;
     }
-    this.busRouteLinesGroup.visible = !underground && (this.showBusRoutes || this.overlay === 'traffic');
-    this.carMat.opacity = underground ? 0.12 : 1.0;
-    this.carReturnMat.opacity = underground ? 0.12 : 1.0;
-    this.centerLineMat.opacity = underground ? 0.12 : 0.65;
+    this.busRouteLinesGroup.visible =
+      this.isBusFocus || (!this.isUnderground && (this.showBusRoutes || this.overlay === 'traffic'));
+    this.carMat.opacity = dim ? 0.12 : 1.0;
+    this.carReturnMat.opacity = dim ? 0.12 : 1.0;
+    this.centerLineMat.opacity = dim ? 0.12 : 0.65;
     for (const sharedMat of [
       this.interchangeDeckMat,
       this.interchangeStrokeMat,
@@ -902,15 +905,26 @@ export class RoadTransitLayer {
       this.tunnelConcreteMat,
       this.tunnelWingMat,
     ]) {
-      sharedMat.opacity = underground ? 0.22 : 1.0;
-      sharedMat.depthWrite = !underground;
+      sharedMat.opacity = dim ? 0.22 : 1.0;
+      sharedMat.depthWrite = !dim;
     }
     this.refreshJunctionColors();
   }
 
+  public setUndergroundMode(underground: boolean): void {
+    this.isUnderground = underground;
+    this.applySurfaceDimming();
+  }
+
+  public setBusFocusMode(busFocus: boolean): void {
+    this.isBusFocus = busFocus;
+    this.applySurfaceDimming();
+  }
+
   public setOverlay(overlay: OverlayMode): void {
     this.overlay = overlay;
-    this.busRouteLinesGroup.visible = !this.isUnderground && (this.showBusRoutes || overlay === 'traffic');
+    this.busRouteLinesGroup.visible =
+      this.isBusFocus || (!this.isUnderground && (this.showBusRoutes || overlay === 'traffic'));
     for (const v of this.roads.values()) this.updateRoadColor(v);
     this.refreshJunctionColors();
   }

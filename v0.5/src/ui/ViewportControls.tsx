@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Building2,
+  Bus,
   Compass,
   Eye,
   EyeOff,
@@ -67,6 +68,8 @@ export function ViewportControls({
   const toggleViewMode = useGameStore((s) => s.toggleViewMode);
   const undergroundMode = useGameStore((s) => s.undergroundMode);
   const toggleUndergroundMode = useGameStore((s) => s.toggleUndergroundMode);
+  const busViewMode = useGameStore((s) => s.busViewMode);
+  const toggleBusViewMode = useGameStore((s) => s.toggleBusViewMode);
   const atmosphere = useGameStore((s) => s.atmosphere);
   const autoDayNight = useGameStore((s) => s.autoDayNight);
   const setAtmosphere = useGameStore((s) => s.setAtmosphere);
@@ -119,6 +122,23 @@ export function ViewportControls({
               className="ml-1 rounded-full bg-white/20 px-2 py-0.5 text-[11px] hover:bg-white/30"
             >
               返回地上
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 公交线路透视模式柔和状态胶囊（仿照地铁透视视图，其余建筑/道路半透明化） */}
+      {busViewMode && !undergroundMode && (
+        <div className="pointer-events-none fixed inset-x-0 top-16 z-20 flex justify-center">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-teal-500/40 bg-teal-600/90 px-3.5 py-1 text-xs font-medium text-white shadow-md backdrop-blur-md">
+            <Bus className="h-3.5 w-3.5" />
+            <span>公交线路透视视图 · 建筑与道路已半透明化，仅高亮公交线路</span>
+            <button
+              type="button"
+              onClick={toggleBusViewMode}
+              className="ml-1 rounded-full bg-white/20 px-2 py-0.5 text-[11px] hover:bg-white/30"
+            >
+              返回常规
             </button>
           </div>
         </div>

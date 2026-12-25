@@ -33,6 +33,7 @@ interface GameStoreState {
   snapshot: RenderSnapshot | null;
   viewMode: ViewMode;
   undergroundMode: boolean;
+  busViewMode: boolean;
   atmosphere: AtmospherePreset;
   autoDayNight: boolean;
   overlay: OverlayMode;
@@ -62,6 +63,8 @@ interface GameStoreState {
   toggleViewMode: () => void;
   setUndergroundMode: (on: boolean) => void;
   toggleUndergroundMode: () => void;
+  setBusViewMode: (on: boolean) => void;
+  toggleBusViewMode: () => void;
   setAtmosphere: (preset: AtmospherePreset, fromAutoCycle?: boolean) => void;
   setAutoDayNight: (enabled: boolean) => void;
   toggleAutoDayNight: () => void;
@@ -102,6 +105,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   snapshot: null,
   viewMode: '2d',
   undergroundMode: false,
+  busViewMode: false,
   atmosphere: 'noon',
   autoDayNight: true,
   overlay: 'none',
@@ -169,8 +173,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   setViewMode: (viewMode) => set({ viewMode }),
   toggleViewMode: () => set((s) => ({ viewMode: s.viewMode === '2d' ? '3d' : '2d' })),
-  setUndergroundMode: (undergroundMode) => set({ undergroundMode }),
-  toggleUndergroundMode: () => set((s) => ({ undergroundMode: !s.undergroundMode })),
+  setUndergroundMode: (undergroundMode) =>
+    set((s) => ({ undergroundMode, busViewMode: undergroundMode ? false : s.busViewMode })),
+  toggleUndergroundMode: () =>
+    set((s) => ({
+      undergroundMode: !s.undergroundMode,
+      busViewMode: !s.undergroundMode ? false : s.busViewMode,
+    })),
+  setBusViewMode: (busViewMode) =>
+    set((s) => ({ busViewMode, undergroundMode: busViewMode ? false : s.undergroundMode })),
+  toggleBusViewMode: () =>
+    set((s) => ({
+      busViewMode: !s.busViewMode,
+      undergroundMode: !s.busViewMode ? false : s.undergroundMode,
+    })),
   setAtmosphere: (atmosphere, fromAutoCycle = false) =>
     set((s) => ({ atmosphere, autoDayNight: fromAutoCycle ? s.autoDayNight : false })),
   setAutoDayNight: (autoDayNight) => set({ autoDayNight }),
@@ -182,9 +198,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setActiveTool: (activeTool) => {
     set((s) => ({
       activeTool,
-      // 切到地铁自动进地下；切到拆改保持当前地上/地下视角（支持在地下视图直接拆地铁）；其他工具切回地上
+      // 切到地铁自动进地下；切到公交自动进公交透视视图；切到拆改保持当前透视态；其他工具切回常规地上
       undergroundMode:
         activeTool === 'metro' ? true : activeTool === 'demolish' ? s.undergroundMode : false,
+      busViewMode:
+        activeTool === 'bus' ? true : activeTool === 'demolish' ? s.busViewMode : false,
       // 切到地铁或公交工具时自动展开微面板，切出时自动收起
       transitPanelOpen: activeTool === 'metro' || activeTool === 'bus',
       movingEntity: activeTool === 'select' ? s.movingEntity : null,
@@ -210,19 +228,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         if (!data) return;
         if (kind === 'station') {
           const isMetro = data.stationDetails?.mode === 'metro';
+          const isBus = data.stationDetails?.mode === 'bus';
           const firstLineId = data.stationDetails?.lineIds[0] ?? get().activeTransitLineId;
-          set((s) => ({
+          set({
             inspector: data,
             transitPanelOpen: true,
             activeTransitLineId: firstLineId,
-            undergroundMode: isMetro ? true : s.activeTool === 'metro',
+            undergroundMode: isMetro ? true : false,
+            busViewMode: isBus ? true : false,
             movingEntity: null,
-          }));
+          });
         } else {
           set((s) => ({
             inspector: data,
             transitPanelOpen: s.activeTool === 'metro' || s.activeTool === 'bus',
             undergroundMode: s.activeTool === 'metro',
+            busViewMode: s.activeTool === 'bus',
             movingEntity:
               s.movingEntity && s.movingEntity.kind === kind && s.movingEntity.id === id
                 ? s.movingEntity
@@ -238,6 +259,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       movingEntity: null,
       transitPanelOpen: s.activeTool === 'metro' || s.activeTool === 'bus',
       undergroundMode: s.activeTool === 'metro',
+      busViewMode: s.activeTool === 'bus',
     })),
   openDistrictPopover: (districtId) => {
     const { speed, speedBeforeModal, driver } = get();

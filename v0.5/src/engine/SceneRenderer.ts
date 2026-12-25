@@ -902,10 +902,23 @@ export class SceneRenderer {
     this.cameraRig.setViewMode(mode);
   }
 
+  private undergroundActive = false;
+  private busViewActive = false;
+
   public setUndergroundMode(underground: boolean): void {
-    this.terrainLayer.setUndergroundMode(underground);
-    this.buildingLayer.setUndergroundMode(underground);
+    this.undergroundActive = underground;
+    const surfaceFaded = this.undergroundActive || this.busViewActive;
+    this.terrainLayer.setUndergroundMode(surfaceFaded);
+    this.buildingLayer.setUndergroundMode(surfaceFaded);
     this.roadTransitLayer.setUndergroundMode(underground);
+  }
+
+  public setBusViewMode(busView: boolean): void {
+    this.busViewActive = busView;
+    const surfaceFaded = this.undergroundActive || this.busViewActive;
+    this.terrainLayer.setUndergroundMode(surfaceFaded);
+    this.buildingLayer.setUndergroundMode(surfaceFaded);
+    this.roadTransitLayer.setBusFocusMode(busView);
   }
 
   public setSimSpeed(speed: SimSpeed): void {

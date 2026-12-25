@@ -17,6 +17,7 @@ export function App() {
   const snapshot = useGameStore((s) => s.snapshot);
   const viewMode = useGameStore((s) => s.viewMode);
   const undergroundMode = useGameStore((s) => s.undergroundMode);
+  const busViewMode = useGameStore((s) => s.busViewMode);
   const atmosphere = useGameStore((s) => s.atmosphere);
   const autoDayNight = useGameStore((s) => s.autoDayNight);
   const overlay = useGameStore((s) => s.overlay);
@@ -175,6 +176,10 @@ export function App() {
   useEffect(() => {
     rendererRef.current?.setUndergroundMode(undergroundMode);
   }, [undergroundMode]);
+
+  useEffect(() => {
+    rendererRef.current?.setBusViewMode(busViewMode);
+  }, [busViewMode]);
 
   useEffect(() => {
     rendererRef.current?.setAutoDayNight(autoDayNight);
