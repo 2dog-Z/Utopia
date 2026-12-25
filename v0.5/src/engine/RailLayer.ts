@@ -61,6 +61,9 @@ export class RailLayer {
     this.trackBaseMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#FFFFFF'),
       map: this.trackTex,
+      emissive: new THREE.Color('#9BB4D4'),
+      emissiveMap: this.trackTex,
+      emissiveIntensity: 0,
       roughness: 0.9,
       metalness: 0.02,
       transparent: true,
@@ -664,7 +667,8 @@ export class RailLayer {
     this.nightFactor = f;
     const glowF = Math.max(0, (f - 0.08) / 0.92);
 
-    this.trackBaseMat.color.set('#FFFFFF').lerp(new THREE.Color('#475A75'), f);
+    this.trackBaseMat.color.set('#FFFFFF').lerp(new THREE.Color('#5E7596'), f);
+    this.trackBaseMat.emissiveIntensity = f * 0.38;
     this.pierMat.color.set('#E6E1D7').lerp(new THREE.Color('#304158'), f);
     this.stationWallMat.color.set('#FAF6F0').lerp(new THREE.Color('#3B4D66'), f);
     this.stationPlatformMat.color.set('#ECE7DE').lerp(new THREE.Color('#2E3E54'), f);
