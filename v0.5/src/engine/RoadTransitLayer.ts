@@ -114,6 +114,10 @@ export class RoadTransitLayer {
     opacity: 1.0,
   });
   private junctionGroup = new THREE.Group();
+  private streetLampGroup = new THREE.Group();
+  private lastRoadLampSig = '';
+  private streetLampHeadMat: THREE.MeshBasicMaterial;
+  private streetLampHaloMat: THREE.MeshBasicMaterial;
   private junctionMeshes: Array<{ mesh: THREE.Mesh; vcRatio: number; tier: RoadSegmentRenderItem['tier'] }> = [];
   private roundabouts: Array<{
     x: number;
@@ -124,8 +128,25 @@ export class RoadTransitLayer {
   }> = [];
 
   constructor() {
+    this.streetLampHeadMat = new THREE.MeshBasicMaterial({
+      color: '#FFE29E',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.streetLampHaloMat = new THREE.MeshBasicMaterial({
+      map: this.createStreetLampHaloTexture(),
+      color: '#FFD07A',
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.streetLampGroup.visible = false;
+
     this.group.add(this.surfaceRoadGroup);
     this.group.add(this.junctionGroup);
+    this.group.add(this.streetLampGroup);
     this.group.add(this.busRouteLinesGroup);
     this.group.add(this.metroEntranceGroup);
     this.group.add(this.busSurfaceGroup);
@@ -133,6 +154,94 @@ export class RoadTransitLayer {
     // 默认处于地上视图：隐藏地下地铁管线与地面公交线路带（只保留公交车与站点、地铁地表出入口）
     this.undergroundMetroGroup.visible = false;
     this.busRouteLinesGroup.visible = false;
+  }
+
+  private createStreetLampHaloTexture(): THREE.CanvasTexture {
+    const size = 64;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d')!;
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, 'rgba(255, 224, 154, 0.92)');
+    grad.addColorStop(0.36, 'rgba(255, 202, 114, 0.42)');
+    grad.addColorStop(0.75, 'rgba(255, 184, 88, 0.1)');
+    grad.addColorStop(1, 'rgba(255, 184, 88, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private rebuildStreetLamps(): void {
+    this.streetLampGroup.clear();
+    const positions: Array<{ x: number; y: number; z: number; haloScale: number }> = [];
+    const up = new THREE.Vector3(0, 1, 0);
+    const sideVec = new THREE.Vector3();
+
+    for (const v of this.roads.values()) {
+      const len = v.roadLen;
+      if (len < 3.2) continue;
+      const tier = v.item.tier;
+      const step = tier === 'expressway' ? 4.2 : tier === 'arterial' ? 4.4 : 6.2;
+      const lateralOffset = tier === 'expressway' ? 0.98 : tier === 'arterial' ? 0.78 : 0.56;
+      const haloScale = tier === 'expressway' ? 2.6 : tier === 'arterial' ? 2.25 : 1.75;
+      const count = Math.floor(len / step);
+
+      for (let i = 1; i <= count; i++) {
+        const u = (i * step) / len;
+        if (u < 0.08 || u > 0.92) continue;
+        if (v.tunnelRangeT && u > v.tunnelRangeT[0] - 0.04 && u < v.tunnelRangeT[1] + 0.04) continue;
+        const pt = v.curve.getPointAt(u);
+        const tan = v.curve.getTangentAt(u).normalize();
+        sideVec.crossVectors(tan, up).normalize();
+        const dirSign = i % 2 === 0 ? 1 : -1;
+        positions.push({
+          x: pt.x + sideVec.x * lateralOffset * dirSign,
+          y: pt.y,
+          z: pt.z + sideVec.z * lateralOffset * dirSign,
+          haloScale,
+        });
+      }
+    }
+
+    if (positions.length === 0) return;
+
+    const headGeo = new THREE.SphereGeometry(0.08, 8, 6);
+    const haloGeo = new THREE.PlaneGeometry(1, 1);
+    haloGeo.rotateX(-Math.PI / 2);
+
+    const headInst = new THREE.InstancedMesh(headGeo, this.streetLampHeadMat, positions.length);
+    const haloInst = new THREE.InstancedMesh(haloGeo, this.streetLampHaloMat, positions.length);
+    headInst.frustumCulled = false;
+    haloInst.frustumCulled = false;
+
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < positions.length; i++) {
+      const p = positions[i];
+      dummy.position.set(p.x, p.y + 0.44, p.z);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      headInst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(p.x, p.y + 0.055, p.z);
+      dummy.scale.set(p.haloScale, 1, p.haloScale);
+      dummy.updateMatrix();
+      haloInst.setMatrixAt(i, dummy.matrix);
+    }
+    headInst.instanceMatrix.needsUpdate = true;
+    haloInst.instanceMatrix.needsUpdate = true;
+    this.streetLampGroup.add(headInst, haloInst);
+  }
+
+  private updateStreetLampVisibility(): void {
+    const dim = this.isUnderground || this.isBusFocus ? 0 : 1;
+    const glowF = Math.max(0, (this.nightFactor - 0.1) / 0.9);
+    const op = glowF * dim;
+    this.streetLampGroup.visible = op > 0.02;
+    this.streetLampHeadMat.opacity = op * 0.92;
+    this.streetLampHaloMat.opacity = op * 0.4;
   }
 
   public setShowBusRoutes(show: boolean): void {
@@ -213,6 +322,13 @@ export class RoadTransitLayer {
 
     // 重建无缝平滑路口（支持普通路口 / 环岛 / 简易立交并可点击变形）
     this.rebuildJunctions(roads, roadNodes);
+
+    const lampSig = roads.map((r) => `${r.id}:${r.tier}:${r.points.length}:${r.isTunnel ? 1 : 0}`).join('|');
+    if (lampSig !== this.lastRoadLampSig) {
+      this.lastRoadLampSig = lampSig;
+      this.rebuildStreetLamps();
+      this.updateStreetLampVisibility();
+    }
 
     const transitSig = transitLines
       .map(
@@ -1018,6 +1134,7 @@ export class RoadTransitLayer {
       sharedMat.depthWrite = !dim;
     }
     this.refreshJunctionColors();
+    this.updateStreetLampVisibility();
   }
 
   public setUndergroundMode(underground: boolean): void {
@@ -1060,6 +1177,7 @@ export class RoadTransitLayer {
     lerpHex('#DFD9CC', '#384961', this.tunnelWingMat.color);
     for (const v of this.roads.values()) this.updateRoadColor(v);
     this.refreshJunctionColors();
+    this.updateStreetLampVisibility();
   }
 
   public setQuality(quality: QualityPreset): void {

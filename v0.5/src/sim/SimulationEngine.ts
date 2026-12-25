@@ -3367,9 +3367,9 @@ export class SimulationEngine {
       // 若外部连接路被删掉或本片区未连通外部世界，则绝无新人口流入！
       if (cohort) {
         const targetPop = roadStatus.hasRoadAccess
-          ? Math.round(resCap * Math.min(0.96, 0.25 + 0.72 * jobPower))
+          ? Math.round(resCap * Math.min(0.98, 0.32 + 0.68 * jobPower))
           : 0;
-        let delta = Math.round((targetPop - cohort.population) * 0.35);
+        let delta = Math.round((targetPop - cohort.population) * 0.48);
         if (!roadStatus.connectedToExternal && delta > 0) {
           delta = 0;
         }
@@ -3822,8 +3822,8 @@ export class SimulationEngine {
         }
       }
 
-      // 4. 正向升密（低密 → 高密）：高房价 + 高使用率 + 未限高 + 非高海拔山顶
-      if (!heightLimited && d.avgPrice > 5.4 && d.population > 260) {
+      // 4. 正向升密（低密 → 高密）：高房价 + 活跃人气 + 未限高 + 非高海拔山顶
+      if (!heightLimited && d.avgPrice > 4.6 && (d.population > 160 || d.jobs > 180)) {
         const readyLow = distBuildings.find((b) => {
           if (ARCHETYPE_SPECS[b.archetype]?.isHighDensity) return false;
           if (b.category === 'industrial') return false;
@@ -3927,6 +3927,54 @@ export class SimulationEngine {
     const totalPop = this.districts.reduce((s, d) => s + d.population, 0);
     const totalJobs = comCap + offCap + indCap;
 
+    // 外部世界增长拉力（External Growth Pull）：
+    // 只要城市连通外部世界且空置率健康、路网未全面瘫痪，外部持续提供主动迁入与企业投资意愿，
+    // 打破“建完三四个平衡片区即需求归零”的自锁死水，并随地铁/国铁/大学/公园产生定向拉动。
+    const hasExtRoad = this.computeExternalConnectedNodes().size > 0;
+    const extPassRailCount = this.railStations.filter(
+      (s) => s.kind === 'passenger' && s.connectedToExternal,
+    ).length;
+    const extFreightRailCount = this.railStations.filter(
+      (s) => s.kind === 'freight' && s.connectedToExternal,
+    ).length;
+    const hasExternalLink = hasExtRoad || extPassRailCount > 0 || extFreightRailCount > 0;
+
+    let extHousingPull = 0;
+    let extComPull = 0;
+    let extOffPull = 0;
+    let extIndPull = 0;
+
+    if (hasExternalLink) {
+      const totalBld = this.buildings.length;
+      const vacantBld = this.buildings.filter((b) => b.lifecycle === 'vacant').length;
+      const vacancyRate = totalBld > 0 ? vacantBld / totalBld : 0;
+      const avgVc =
+        this.roadEdges.length > 0
+          ? this.roadEdges.reduce((acc, e) => acc + e.vcRatio, 0) / this.roadEdges.length
+          : 0;
+      const health = Math.max(
+        0.15,
+        Math.min(1, 1 - Math.max(0, vacancyRate - 0.14) * 2.2 - Math.max(0, avgVc - 0.85) * 1.1),
+      );
+      const activeMetroCount = this.transitLines.filter(
+        (l) => l.mode === 'metro' && l.stationIds.length >= 2,
+      ).length;
+      const uniCount = this.landmarks.filter((l) => l.kind === 'university').length;
+      const parkCount = this.landmarks.filter((l) => l.kind === 'park').length;
+
+      const scale = Math.max(150, totalPop * 0.28 + totalJobs * 0.2);
+      extHousingPull = Math.round(
+        (scale * 0.42 + parkCount * 70 + activeMetroCount * 65 + extPassRailCount * 110) * health,
+      );
+      extComPull = Math.round(
+        (scale * 0.18 + activeMetroCount * 42 + extPassRailCount * 65) * health,
+      );
+      extOffPull = Math.round(
+        (scale * 0.2 + uniCount * 70 + activeMetroCount * 48 + extPassRailCount * 75) * health,
+      );
+      extIndPull = Math.round((scale * 0.2 + extFreightRailCount * 95) * health);
+    }
+
     const classify = (
       supply: number,
       demand: number,
@@ -3940,10 +3988,10 @@ export class SimulationEngine {
       return { status: 'high_surplus', statusLabel: '极大产出' };
     };
 
-    const housingDemand = Math.round(Math.max(totalPop * 1.05, totalJobs * 0.95));
-    const comDemand = Math.round(totalPop * 0.28 + totalJobs * 0.12);
-    const offDemand = Math.round(totalPop * 0.34);
-    const indDemand = Math.round(totalPop * 0.22 + comCap * 0.35);
+    const housingDemand = Math.round(Math.max(totalPop * 1.05, totalJobs * 0.95) + extHousingPull);
+    const comDemand = Math.round(totalPop * 0.28 + totalJobs * 0.12 + extComPull);
+    const offDemand = Math.round(totalPop * 0.34 + extOffPull);
+    const indDemand = Math.round(totalPop * 0.22 + comCap * 0.35 + extIndPull);
 
     return [
       {

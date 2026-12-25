@@ -11,21 +11,22 @@ interface RailTrainVisual {
   laneOffset: number;
 }
 
-const FREIGHT_DAY_COLORS = ['#6B8BA4', '#C9826B', '#7E9E89'] as const;
-const FREIGHT_NIGHT_COLORS = ['#293A4D', '#523432', '#2E453B'] as const;
+const FREIGHT_DAY_COLORS = ['#E4D8C6', '#CFDCE6', '#D2E0D4'] as const;
+const FREIGHT_NIGHT_COLORS = ['#4A4744', '#37485A', '#354A42'] as const;
 
 /**
- * v0.5.2 极简建筑沙盘铁路层：
- * - 256×256 严格等距无缝双轨碎石道砟 + 枕木 + 钢轨 CanvasTexture（硬件各向异性过滤 + 弧长等距 UV）
- * - 客运站（大跨度拱棚站房 + 暖光大厅玻璃 + 站台灯带 + 真实夜景暖光点光源）
- * - 货运站（钢架龙门吊 + 顶梁照明灯带 + 调度室暖窗 + 橙红警示灯 + 莫兰迪集装箱）
- * - 动车组（暖光车窗灯带 + 车头大灯 + 红色尾灯）与货运专列双轨右侧自动对开，完整适配连续 nightFactor 昼夜过渡
+ * v0.5.2 高德地图图例风 + 建筑白模铁路层：
+ * - 铁轨采用高德/建筑总平图经典「暖灰 ↔ 象牙白相间虚线」地图图例贴图（256×256 整除无缝 + 硬件各向异性过滤 + 弧长等距 UV）
+ * - 客运站采用纯白现代悬挑建筑白模站房 + 连续玻璃长窗 + 夜景暖琥珀氛围光
+ * - 货运站采用浅暖灰纤细白模龙门架 + 极淡粉彩集装箱块 + 夜景克制暖白作业光
+ * - 沿铁轨两侧合批生成夜景暖金氛围路灯与柔和光晕（仅 2 Draw Call，白天自动隐藏、黄昏至夜景丝滑渐亮）
  */
 export class RailLayer {
   public readonly group = new THREE.Group();
   private trackGroup = new THREE.Group();
   private stationGroup = new THREE.Group();
   private trainGroup = new THREE.Group();
+  private lampGroup = new THREE.Group();
 
   private lastTrackSig = '';
   private lastStationSig = '';
@@ -51,13 +52,17 @@ export class RailLayer {
   private trainTaillightMat: THREE.MeshStandardMaterial;
   private freightMats: THREE.MeshStandardMaterial[];
 
+  private lampHeadMat: THREE.MeshBasicMaterial;
+  private lampHaloMat: THREE.MeshBasicMaterial;
+  private lampHaloTex: THREE.CanvasTexture;
+
   constructor(maxAnisotropy = 8) {
-    this.trackTex = this.createRailBallastTexture(maxAnisotropy);
+    this.trackTex = this.createCartographicRailTexture(maxAnisotropy);
     this.trackBaseMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#FFFFFF'),
       map: this.trackTex,
-      roughness: 0.88,
-      metalness: 0.08,
+      roughness: 0.9,
+      metalness: 0.02,
       transparent: true,
       opacity: 1.0,
       polygonOffset: true,
@@ -65,97 +70,97 @@ export class RailLayer {
       polygonOffsetUnits: -1,
     });
     this.pierMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#DDD7CC'),
+      color: new THREE.Color('#E6E1D7'),
       roughness: 0.9,
       transparent: true,
       opacity: 1.0,
     });
     this.stationWallMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#F5F1E9'),
-      roughness: 0.78,
+      color: new THREE.Color('#FAF6F0'),
+      roughness: 0.82,
       transparent: true,
       opacity: 1.0,
     });
     this.stationPlatformMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#E3DDD2'),
-      roughness: 0.85,
+      color: new THREE.Color('#ECE7DE'),
+      roughness: 0.86,
       transparent: true,
       opacity: 1.0,
     });
     this.stationCanopyMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#DCE4EC'),
-      roughness: 0.52,
-      metalness: 0.14,
+      color: new THREE.Color('#F7F4EE'),
+      roughness: 0.72,
+      metalness: 0.04,
       transparent: true,
       opacity: 1.0,
     });
     this.stationWarmGlowMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#64748B'),
-      emissive: new THREE.Color('#FFD07A'),
+      color: new THREE.Color('#9AAAB8'),
+      emissive: new THREE.Color('#FFD384'),
       emissiveIntensity: 0,
-      roughness: 0.3,
+      roughness: 0.28,
       transparent: true,
       opacity: 1.0,
     });
     this.freightFloodMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#CBD5E1'),
-      emissive: new THREE.Color('#FFE4AD'),
+      color: new THREE.Color('#E2E6EA'),
+      emissive: new THREE.Color('#FFE6B3'),
       emissiveIntensity: 0,
       roughness: 0.25,
       transparent: true,
       opacity: 1.0,
     });
     this.beaconMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#D97757'),
-      emissive: new THREE.Color('#FF7A3D'),
+      color: new THREE.Color('#E09B7D'),
+      emissive: new THREE.Color('#FF945E'),
       emissiveIntensity: 0,
-      roughness: 0.3,
+      roughness: 0.35,
       transparent: true,
       opacity: 1.0,
     });
     this.gantryMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#708499'),
-      roughness: 0.58,
-      metalness: 0.24,
+      color: new THREE.Color('#CFCAC0'),
+      roughness: 0.72,
+      metalness: 0.08,
       transparent: true,
       opacity: 1.0,
     });
     this.trainBodyMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#F8FAFC'),
-      emissive: new THREE.Color('#94A3B8'),
+      color: new THREE.Color('#FFFFFF'),
+      emissive: new THREE.Color('#CBD5E1'),
       emissiveIntensity: 0,
-      roughness: 0.32,
-      metalness: 0.14,
+      roughness: 0.36,
+      metalness: 0.06,
       transparent: true,
       opacity: 1.0,
     });
     this.trainAccentMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#0284C7'),
-      roughness: 0.38,
+      color: new THREE.Color('#38BDF8'),
+      roughness: 0.42,
       transparent: true,
       opacity: 1.0,
     });
     this.trainWindowMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#334155'),
-      emissive: new THREE.Color('#FFD782'),
+      color: new THREE.Color('#64748B'),
+      emissive: new THREE.Color('#FFD98A'),
       emissiveIntensity: 0,
-      roughness: 0.2,
+      roughness: 0.22,
       transparent: true,
       opacity: 1.0,
     });
     this.trainHeadlightMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#FFF8E7'),
-      emissive: new THREE.Color('#FFF1C2'),
-      emissiveIntensity: 0.15,
-      roughness: 0.15,
+      emissive: new THREE.Color('#FFF0C2'),
+      emissiveIntensity: 0.12,
+      roughness: 0.18,
       transparent: true,
       opacity: 1.0,
     });
     this.trainTaillightMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#B91C1C'),
-      emissive: new THREE.Color('#FF4D4F'),
-      emissiveIntensity: 0.1,
-      roughness: 0.2,
+      color: new THREE.Color('#C85A5A'),
+      emissive: new THREE.Color('#FF5A5F'),
+      emissiveIntensity: 0.08,
+      roughness: 0.22,
       transparent: true,
       opacity: 1.0,
     });
@@ -163,78 +168,72 @@ export class RailLayer {
       (hex) =>
         new THREE.MeshStandardMaterial({
           color: new THREE.Color(hex),
-          roughness: 0.8,
+          roughness: 0.84,
           transparent: true,
           opacity: 1.0,
         }),
     );
 
-    this.group.add(this.trackGroup, this.stationGroup, this.trainGroup);
+    this.lampHaloTex = this.createSoftGlowTexture();
+    this.lampHeadMat = new THREE.MeshBasicMaterial({
+      color: '#FFE09A',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.lampHaloMat = new THREE.MeshBasicMaterial({
+      map: this.lampHaloTex,
+      color: '#FFCE75',
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.lampGroup.visible = false;
+
+    this.group.add(this.trackGroup, this.stationGroup, this.trainGroup, this.lampGroup);
   }
 
   /**
-   * 256×256 严格等距无缝双轨碎石道砟 + 枕木 + 双钢轨贴图
-   * - 周期严格为 32px（256 / 8 = 32），首尾完美无缝拼接，彻底消除接缝宽距与摩尔纹
-   * - 启用硬件各向异性过滤，2.5D 斜视角下枕木与钢轨始终清晰利落
+   * 高德 / 建筑总平图经典铁路图例贴图（256×256 严格等距无缝）：
+   * - 哑光浅暖纸灰轨道底带 + 极细外边线
+   * - 中间干净利落的「暖石灰 ↔ 象牙白」相间虚线节拍（每 64px 一完整周期，256 整除零接缝）
    */
-  private createRailBallastTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  private createCartographicRailTexture(maxAnisotropy: number): THREE.CanvasTexture {
     const size = 256;
     const c = document.createElement('canvas');
     c.width = size;
     c.height = size;
     const ctx = c.getContext('2d')!;
 
-    // 1. 浅暖灰碎石道床 + 两侧柔和路肩收边
-    ctx.fillStyle = '#DED8CC';
+    // 1. 浅暖纸灰路基边带
+    ctx.fillStyle = '#E8E3D9';
     ctx.fillRect(0, 0, size, size);
 
-    ctx.fillStyle = '#CFC8BA';
-    ctx.fillRect(10, 0, size - 20, size);
+    // 两侧极细外描边（与高德道路边线同色系）
+    ctx.fillStyle = '#B8B2A6';
+    ctx.fillRect(10, 0, 6, size);
+    ctx.fillRect(size - 16, 0, 6, size);
 
-    // 细腻碎石颗粒（确定性伪随机，保证无缝平铺）
-    let s = 1337;
-    const nextRand = () => {
-      s = (s * 1664525 + 1013904223) >>> 0;
-      return s / 4294967296;
-    };
-    for (let i = 0; i < 420; i++) {
-      const gx = 12 + nextRand() * (size - 24);
-      const gy = nextRand() * size;
-      ctx.fillStyle = nextRand() > 0.5 ? 'rgba(255,255,255,0.16)' : 'rgba(92,86,76,0.12)';
-      ctx.fillRect(gx, gy, 3, 3);
+    // 2. 中央图例轨道槽（经典地图黑白相间虚线，低饱和暖灰 + 象牙白）
+    const bandX = 34;
+    const bandW = size - 68;
+    // 槽外细框线
+    ctx.fillStyle = '#8F8A81';
+    ctx.fillRect(bandX - 6, 0, bandW + 12, size);
+
+    // 4 组完整等长虚线节拍（每组 64px：32px 暖石灰 + 32px 象牙白）
+    const period = 64;
+    for (let y = 0; y < size; y += period) {
+      ctx.fillStyle = '#8A857C';
+      ctx.fillRect(bandX, y, bandW, period / 2);
+      ctx.fillStyle = '#FAF7F0';
+      ctx.fillRect(bandX, y + period / 2, bandW, period / 2);
     }
 
-    // 道床中线微暗分隔沟
-    ctx.fillStyle = 'rgba(110,104,94,0.16)';
-    ctx.fillRect(size / 2 - 4, 0, 8, size);
-
-    // 2. 8 根严格等距枕木（步进 32px，与 256px 整除零接缝）
-    const pitch = 32;
-    for (let y = 11; y < size; y += pitch) {
-      // 枕木微阴影
-      ctx.fillStyle = 'rgba(65,60,52,0.22)';
-      ctx.fillRect(24, y + 8, 86, 3);
-      ctx.fillRect(146, y + 8, 86, 3);
-
-      // 枕木本体（暖灰木/混凝土枕）
-      ctx.fillStyle = '#8F877A';
-      ctx.fillRect(24, y, 86, 8);
-      ctx.fillRect(146, y, 86, 8);
-
-      // 枕木顶面微高光
-      ctx.fillStyle = 'rgba(248,245,238,0.22)';
-      ctx.fillRect(24, y, 86, 2);
-      ctx.fillRect(146, y, 86, 2);
-    }
-
-    // 3. 双轨四条清晰钢轨（深钢底 + 顶面亮银高光）
-    const railCenters = [42, 92, 164, 214];
-    for (const rx of railCenters) {
-      ctx.fillStyle = '#4B5969';
-      ctx.fillRect(rx - 4, 0, 8, size);
-      ctx.fillStyle = '#CBD5E1';
-      ctx.fillRect(rx - 1.5, 0, 3, size);
-    }
+    // 中线极细分隔线，体现复线干线精致感
+    ctx.fillStyle = 'rgba(138, 133, 124, 0.35)';
+    ctx.fillRect(size / 2 - 2, 0, 4, size);
 
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -244,6 +243,24 @@ export class RailLayer {
     tex.anisotropy = Math.min(16, Math.max(4, maxAnisotropy));
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
+    return tex;
+  }
+
+  private createSoftGlowTexture(): THREE.CanvasTexture {
+    const size = 64;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d')!;
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, 'rgba(255, 224, 154, 0.95)');
+    grad.addColorStop(0.35, 'rgba(255, 200, 112, 0.45)');
+    grad.addColorStop(0.75, 'rgba(255, 184, 88, 0.12)');
+    grad.addColorStop(1, 'rgba(255, 184, 88, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
 
@@ -269,7 +286,7 @@ export class RailLayer {
     }
   }
 
-  /** 弧长等距参数化 UV Ribbon，确保曲线段枕木间距与直线段 100% 一致 */
+  /** 弧长等距参数化 UV Ribbon，确保曲线段图例虚线与直线段 100% 等长 */
   private createUVRibbonGeometry(
     curve: THREE.CatmullRomCurve3,
     width: number,
@@ -317,29 +334,52 @@ export class RailLayer {
   private rebuildTracks(segments: RailSegmentRenderItem[], stations: RailStationItem[]): void {
     this.trackGroup.clear();
     this.trainGroup.clear();
+    this.lampGroup.clear();
     this.trains = [];
 
     const hasFreight = stations.some((s) => s.kind === 'freight');
+    const lampPositions: Array<{ x: number; y: number; z: number }> = [];
+    const up = new THREE.Vector3(0, 1, 0);
+    const sideVec = new THREE.Vector3();
 
     for (const seg of segments) {
       if (seg.points.length < 2) continue;
       const vecs = seg.points.map(([x, y, z]) => new THREE.Vector3(x, y + 0.045, z));
       const curve = new THREE.CatmullRomCurve3(vecs, false, 'centripetal', 0.2);
       const len = Math.max(1, curve.getLength());
-      // 每 3.2 世界单位平铺 1 张 256px 贴图（8 根枕木，每根间距 0.40 格，比例舒展清晰）
-      const geo = this.createUVRibbonGeometry(curve, 1.1, Math.max(18, Math.round(len * 1.6)), len / 3.2);
+      // 每 5.6 世界单位平铺 1 张 256px 图例贴图（4 组虚线节拍，单节 0.7 格，清爽像高德地图）
+      const geo = this.createUVRibbonGeometry(curve, 0.92, Math.max(18, Math.round(len * 1.5)), len / 5.6);
       const mesh = new THREE.Mesh(geo, this.trackBaseMat);
       mesh.receiveShadow = true;
       mesh.castShadow = seg.isBridge;
       mesh.userData = { pickKind: 'rail', pickId: seg.id };
       this.trackGroup.add(mesh);
 
+      // 沿铁轨两侧交错生成夜景氛围路灯点位（每 4.6 格一盏，避开隧道）
+      if (!seg.isTunnel && len >= 4) {
+        const lampStep = 4.6;
+        const count = Math.floor(len / lampStep);
+        for (let i = 1; i <= count; i++) {
+          const u = (i * lampStep) / len;
+          if (u < 0.06 || u > 0.94) continue;
+          const pt = curve.getPointAt(u);
+          const tan = curve.getTangentAt(u).normalize();
+          sideVec.crossVectors(tan, up).normalize();
+          const dirSign = i % 2 === 0 ? 1 : -1;
+          lampPositions.push({
+            x: pt.x + sideVec.x * 0.62 * dirSign,
+            y: pt.y,
+            z: pt.z + sideVec.z * 0.62 * dirSign,
+          });
+        }
+      }
+
       // 跨水铁路桥墩
       if (seg.isBridge) {
         for (let i = 1; i < 5; i++) {
           const pt = curve.getPointAt(i / 5);
           if (pt.y > 0.35) {
-            const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, pt.y - 0.06, 10), this.pierMat);
+            const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.19, pt.y - 0.06, 10), this.pierMat);
             pier.position.set(pt.x, (pt.y - 0.06) / 2, pt.z);
             pier.castShadow = true;
             this.trackGroup.add(pier);
@@ -347,7 +387,7 @@ export class RailLayer {
         }
       }
 
-      // 接通外部国铁或有车站的轨段上运行双向动车/货列
+      // 接通外部国铁或有车站的轨段上运行双向极简白模动车/货列
       if (seg.trafficLoad > 0.05 && len >= 6) {
         const passTrain = this.createPassengerTrainMesh();
         this.trainGroup.add(passTrain);
@@ -358,7 +398,7 @@ export class RailLayer {
           t: 0.15,
           dir: 1,
           worldSpeed: 6.2,
-          laneOffset: 0.25,
+          laneOffset: 0.21,
         });
 
         const revTrain = hasFreight ? this.createFreightTrainMesh() : this.createPassengerTrainMesh();
@@ -370,60 +410,80 @@ export class RailLayer {
           t: 0.85,
           dir: -1,
           worldSpeed: hasFreight ? 4.4 : 6.2,
-          laneOffset: 0.25,
+          laneOffset: 0.21,
         });
       }
+    }
+
+    // 批量实例化铁路夜景氛围路灯（仅 2 Draw Call：发光灯珠 + 柔和地面光晕）
+    if (lampPositions.length > 0) {
+      const headGeo = new THREE.SphereGeometry(0.085, 8, 6);
+      const haloGeo = new THREE.PlaneGeometry(2.1, 2.1);
+      haloGeo.rotateX(-Math.PI / 2);
+
+      const headInst = new THREE.InstancedMesh(headGeo, this.lampHeadMat, lampPositions.length);
+      const haloInst = new THREE.InstancedMesh(haloGeo, this.lampHaloMat, lampPositions.length);
+      headInst.frustumCulled = false;
+      haloInst.frustumCulled = false;
+
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < lampPositions.length; i++) {
+        const p = lampPositions[i];
+        dummy.position.set(p.x, p.y + 0.42, p.z);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        headInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(p.x, p.y + 0.05, p.z);
+        dummy.updateMatrix();
+        haloInst.setMatrixAt(i, dummy.matrix);
+      }
+      headInst.instanceMatrix.needsUpdate = true;
+      haloInst.instanceMatrix.needsUpdate = true;
+      this.lampGroup.add(headInst, haloInst);
     }
   }
 
   private createPassengerTrainMesh(): THREE.Group {
     const g = new THREE.Group();
-    // 车体
-    const car = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 2.25), this.trainBodyMat);
-    car.position.y = 0.15;
+    const car = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 2.15), this.trainBodyMat);
+    car.position.y = 0.13;
     car.castShadow = true;
-    // 蓝色彩带腰线
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.335, 0.045, 2.18), this.trainAccentMat);
-    stripe.position.y = 0.1;
-    // 两侧暖光车窗带（夜景亮起温馨暖光）
-    const windows = new THREE.Mesh(new THREE.BoxGeometry(0.336, 0.075, 1.92), this.trainWindowMat);
-    windows.position.y = 0.185;
-    // 前灯（+Z 为行进方向）+ 红色尾灯（-Z）
-    const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.065, 0.05), this.trainHeadlightMat);
-    headlight.position.set(0, 0.13, 1.13);
-    const taillight = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.04), this.trainTaillightMat);
-    taillight.position.set(0, 0.13, -1.13);
-
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.295, 0.036, 2.08), this.trainAccentMat);
+    stripe.position.y = 0.09;
+    const windows = new THREE.Mesh(new THREE.BoxGeometry(0.296, 0.065, 1.84), this.trainWindowMat);
+    windows.position.y = 0.16;
+    const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.055, 0.04), this.trainHeadlightMat);
+    headlight.position.set(0, 0.11, 1.08);
+    const taillight = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.045, 0.04), this.trainTaillightMat);
+    taillight.position.set(0, 0.11, -1.08);
     g.add(car, stripe, windows, headlight, taillight);
     return g;
   }
 
   private createFreightTrainMesh(): THREE.Group {
     const g = new THREE.Group();
-    // 机车头
-    const loco = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.68), this.gantryMat);
-    loco.position.set(0, 0.16, 0.92);
+    const loco = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.64), this.gantryMat);
+    loco.position.set(0, 0.14, 0.88);
     loco.castShadow = true;
-    // 机车驾驶室暖窗 + 前照灯
-    const cabWin = new THREE.Mesh(new THREE.BoxGeometry(0.335, 0.07, 0.24), this.trainWindowMat);
-    cabWin.position.set(0, 0.21, 1.02);
-    const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.04), this.trainHeadlightMat);
-    headlight.position.set(0, 0.13, 1.265);
+    const cabWin = new THREE.Mesh(new THREE.BoxGeometry(0.295, 0.06, 0.22), this.trainWindowMat);
+    cabWin.position.set(0, 0.185, 0.98);
+    const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.055, 0.04), this.trainHeadlightMat);
+    headlight.position.set(0, 0.11, 1.21);
     g.add(loco, cabWin, headlight);
 
     for (let i = 0; i < 3; i++) {
       const box = new THREE.Mesh(
-        new THREE.BoxGeometry(0.3, 0.24, 0.62),
+        new THREE.BoxGeometry(0.26, 0.21, 0.58),
         this.freightMats[i % this.freightMats.length],
       );
-      box.position.set(0, 0.14, 0.15 - i * 0.72);
+      box.position.set(0, 0.125, 0.14 - i * 0.68);
       box.castShadow = true;
       g.add(box);
     }
 
-    // 末节车厢红尾灯
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.04), this.trainTaillightMat);
-    tail.position.set(0, 0.13, -1.61);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.045, 0.04), this.trainTaillightMat);
+    tail.position.set(0, 0.11, -1.52);
     g.add(tail);
     return g;
   }
@@ -440,117 +500,120 @@ export class RailLayer {
       };
 
       if (st.kind === 'passenger') {
-        // 极简大跨度拱棚客运站房 + 双侧站台 + 暖光玻璃幕墙与站台灯带 + 夜景暖光点光源
-        const base = bindPick(new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.14, 3.9), this.stationWallMat));
-        base.position.y = 0.07;
+        // 现代极简建筑白模客运站：暖象牙白超薄悬挑屋面 + 双侧浅米石站台 + 通透玻璃长窗带
+        const base = bindPick(new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.12, 3.85), this.stationPlatformMat));
+        base.position.y = 0.06;
         base.receiveShadow = true;
         g.add(base);
 
-        // 双侧高架站台
-        for (const px of [-0.96, 0.96]) {
-          const plat = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 3.7), this.stationPlatformMat));
-          plat.position.set(px, 0.2, 0);
+        // 双侧极简白模站台 + 内缘暖光安全灯带
+        for (const px of [-0.94, 0.94]) {
+          const plat = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.13, 3.65), this.stationWallMat));
+          plat.position.set(px, 0.18, 0);
           plat.receiveShadow = true;
           g.add(plat);
 
-          // 站台内缘暖光安全灯带
-          const strip = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 3.45), this.stationWarmGlowMat));
-          strip.position.set(px > 0 ? px - 0.3 : px + 0.3, 0.28, 0);
+          const strip = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.035, 3.35), this.stationWarmGlowMat));
+          strip.position.set(px > 0 ? px - 0.32 : px + 0.32, 0.255, 0);
           g.add(strip);
         }
 
-        // 拱棚主屋面
-        const roofGeo = new THREE.CylinderGeometry(1.26, 1.26, 3.45, 20, 1, false, 0, Math.PI);
-        roofGeo.rotateZ(Math.PI / 2);
-        roofGeo.rotateY(Math.PI / 2);
-        const roof = bindPick(new THREE.Mesh(roofGeo, this.stationCanopyMat));
-        roof.position.y = 0.56;
-        roof.scale.set(1, 0.58, 1);
-        roof.castShadow = true;
-        roof.receiveShadow = true;
-        g.add(roof);
-
-        // 拱棚结构钢肋与两端玻璃透光山墙（夜景透出温馨琥珀光）
-        for (const gz of [-1.68, 0, 1.68]) {
-          const rib = bindPick(new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.09, 0.09), this.gantryMat));
-          rib.position.set(0, 0.56, gz);
-          g.add(rib);
-        }
-        for (const gz of [-1.62, 1.62]) {
-          const glass = bindPick(new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.42, 0.08), this.stationWarmGlowMat));
-          glass.position.set(0, 0.62, gz);
-          g.add(glass);
+        // 极简白色立柱支撑（纤细建筑柱廊）
+        for (const px of [-1.14, 1.14]) {
+          for (const pz of [-1.35, 0, 1.35]) {
+            const col = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.64, 0.1), this.stationWallMat));
+            col.position.set(px, 0.54, pz);
+            col.castShadow = true;
+            g.add(col);
+          }
         }
 
-        // 顶部采光天窗灯带
-        const skylight = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 3.15), this.stationWarmGlowMat));
-        skylight.position.set(0, 1.29, 0);
+        // 连续玻璃长窗幕墙带（白天淡雾蓝灰、夜晚暖琥珀透光）
+        for (const px of [-1.06, 1.06]) {
+          const glassWall = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 2.85), this.stationWarmGlowMat));
+          glassWall.position.set(px, 0.56, 0);
+          g.add(glassWall);
+        }
+
+        // 超薄悬挑白色现代屋面 + 错层采光顶盖
+        const mainRoof = bindPick(new THREE.Mesh(new THREE.BoxGeometry(2.92, 0.11, 3.68), this.stationCanopyMat));
+        mainRoof.position.y = 0.88;
+        mainRoof.castShadow = true;
+        mainRoof.receiveShadow = true;
+        g.add(mainRoof);
+
+        const upperDeck = bindPick(new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.12, 2.75), this.stationWallMat));
+        upperDeck.position.y = 1.01;
+        upperDeck.castShadow = true;
+        g.add(upperDeck);
+
+        // 屋脊极简天窗发光带
+        const skylight = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.04, 2.45), this.stationWarmGlowMat));
+        skylight.position.y = 1.08;
         g.add(skylight);
 
-        // 站房内真实暖光点光源（仅夜晚点亮，照亮站台与过站动车）
-        const pl = new THREE.PointLight('#FFCC7A', 0, 9.5, 1.8);
-        pl.position.set(0, 1.05, 0);
+        // 站房内真实暖光点光源
+        const pl = new THREE.PointLight('#FFCF80', 0, 10, 1.8);
+        pl.position.set(0, 0.78, 0);
         g.add(pl);
-        this.stationLights.push({ light: pl, maxIntensity: 4.8 });
+        this.stationLights.push({ light: pl, maxIntensity: 4.5 });
       } else {
-        // 极简工业货运编组站：混凝土地坪 + 钢架龙门吊 + 顶梁泛光灯带 + 调度室暖窗 + 莫兰迪集装箱
-        const pad = bindPick(new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.12, 4.3), this.stationPlatformMat));
-        pad.position.y = 0.06;
+        // 极简浅灰白模物流港：浅水泥台基 + 纤细暖灰龙门框 + 低饱和粉彩集装箱 + 白色调度盒
+        const pad = bindPick(new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.11, 4.15), this.stationPlatformMat));
+        pad.position.y = 0.055;
         pad.receiveShadow = true;
         g.add(pad);
 
-        // 龙门吊双跨横梁 + 顶梁照明灯带 + 顶部橙红警示灯
-        for (const zOff of [-0.95, 0.95]) {
-          const beam = bindPick(new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.14, 0.16), this.gantryMat));
-          beam.position.set(0, 1.38, zOff);
+        // 纤细浅暖灰白模龙门架 + 顶梁暖白作业灯条 + 顶部微弱提示灯
+        for (const zOff of [-0.92, 0.92]) {
+          const beam = bindPick(new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.1, 0.11), this.gantryMat));
+          beam.position.set(0, 1.18, zOff);
           beam.castShadow = true;
           g.add(beam);
 
-          // 龙门吊下缘泛光灯条
-          const flood = bindPick(new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.05, 0.1), this.freightFloodMat));
-          flood.position.set(0, 1.29, zOff);
+          const flood = bindPick(new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.04, 0.08), this.freightFloodMat));
+          flood.position.set(0, 1.11, zOff);
           g.add(flood);
 
-          for (const xOff of [-1.28, 1.28]) {
-            const leg = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.38, 0.14), this.gantryMat));
-            leg.position.set(xOff, 0.69, zOff);
+          for (const xOff of [-1.24, 1.24]) {
+            const leg = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.18, 0.1), this.gantryMat));
+            leg.position.set(xOff, 0.59, zOff);
             leg.castShadow = true;
             g.add(leg);
 
-            const beacon = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.1), this.beaconMat));
-            beacon.position.set(xOff, 1.5, zOff);
+            const beacon = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.08), this.beaconMat));
+            beacon.position.set(xOff, 1.26, zOff);
             g.add(beacon);
           }
         }
 
-        // 编组调度室 + 暖光观测窗
-        const office = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.56, 1.05), this.stationWallMat));
-        office.position.set(-1.12, 0.4, -1.28);
+        // 极简白模调度盒 + 暖光长窗
+        const office = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.48, 1.02), this.stationWallMat));
+        office.position.set(-1.1, 0.35, -1.25);
         office.castShadow = true;
         g.add(office);
-        const officeWin = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.69, 0.16, 0.82), this.stationWarmGlowMat));
-        officeWin.position.set(-1.12, 0.52, -1.28);
+        const officeWin = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.13, 0.8), this.stationWarmGlowMat));
+        officeWin.position.set(-1.1, 0.46, -1.25);
         g.add(officeWin);
 
-        // 莫兰迪集装箱堆场
+        // 极淡莫兰迪粉彩集装箱块（与全城白模明度统一）
         const stacks: Array<[number, number, number, number]> = [
-          [0.98, 0.25, -1.15, 0],
-          [0.98, 0.25, 0.05, 1],
-          [0.98, 0.55, -0.55, 2],
-          [-0.98, 0.25, 0.9, 2],
+          [0.96, 0.22, -1.12, 0],
+          [0.96, 0.22, 0.04, 1],
+          [0.96, 0.48, -0.54, 2],
+          [-0.96, 0.22, 0.88, 2],
         ];
         for (const [cx, cy, cz, mi] of stacks) {
-          const box = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 0.92), this.freightMats[mi]));
+          const box = bindPick(new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.24, 0.88), this.freightMats[mi]));
           box.position.set(cx, cy, cz);
           box.castShadow = true;
           g.add(box);
         }
 
-        // 货场龙门吊顶灯真实点光源（夜晚洒下暖白作业光）
-        const pl = new THREE.PointLight('#FFE2A8', 0, 10.5, 1.8);
-        pl.position.set(0, 1.32, 0);
+        const pl = new THREE.PointLight('#FFE3AC', 0, 10.5, 1.8);
+        pl.position.set(0, 1.14, 0);
         g.add(pl);
-        this.stationLights.push({ light: pl, maxIntensity: 4.0 });
+        this.stationLights.push({ light: pl, maxIntensity: 3.8 });
       }
 
       g.position.set(st.x, st.baseY, st.z);
@@ -561,11 +624,14 @@ export class RailLayer {
 
   private applyStationLightIntensities(): void {
     const dim = this.surfaceFaded ? 0 : 1;
-    // 黄昏后半段起平滑渐亮，夜晚达到满氛围亮度
     const glowFactor = Math.max(0, (this.nightFactor - 0.1) / 0.9);
     for (const item of this.stationLights) {
       item.light.intensity = item.maxIntensity * glowFactor * dim;
     }
+    const lampOpacity = glowFactor * dim;
+    this.lampGroup.visible = lampOpacity > 0.02;
+    this.lampHeadMat.opacity = lampOpacity * 0.92;
+    this.lampHaloMat.opacity = lampOpacity * 0.42;
   }
 
   public update(dt: number, simSpeed: SimSpeed): void {
@@ -598,26 +664,25 @@ export class RailLayer {
     this.nightFactor = f;
     const glowF = Math.max(0, (f - 0.08) / 0.92);
 
-    this.trackBaseMat.color.set('#FFFFFF').lerp(new THREE.Color('#4A5C75'), f);
-    this.pierMat.color.set('#DDD7CC').lerp(new THREE.Color('#2E3E54'), f);
-    this.stationWallMat.color.set('#F5F1E9').lerp(new THREE.Color('#34455C'), f);
-    this.stationPlatformMat.color.set('#E3DDD2').lerp(new THREE.Color('#2B394D'), f);
-    this.stationCanopyMat.color.set('#DCE4EC').lerp(new THREE.Color('#3D506B'), f);
-    this.gantryMat.color.set('#708499').lerp(new THREE.Color('#2D3C50'), f);
-    this.trainBodyMat.color.set('#F8FAFC').lerp(new THREE.Color('#CBD5E1'), f * 0.65);
+    this.trackBaseMat.color.set('#FFFFFF').lerp(new THREE.Color('#475A75'), f);
+    this.pierMat.color.set('#E6E1D7').lerp(new THREE.Color('#304158'), f);
+    this.stationWallMat.color.set('#FAF6F0').lerp(new THREE.Color('#3B4D66'), f);
+    this.stationPlatformMat.color.set('#ECE7DE').lerp(new THREE.Color('#2E3E54'), f);
+    this.stationCanopyMat.color.set('#F7F4EE').lerp(new THREE.Color('#435672'), f);
+    this.gantryMat.color.set('#CFCAC0').lerp(new THREE.Color('#3B4D66'), f);
+    this.trainBodyMat.color.set('#FFFFFF').lerp(new THREE.Color('#D5DFEA'), f * 0.6);
     this.trainBodyMat.emissiveIntensity = glowF * 0.14;
-    this.trainAccentMat.color.set('#0284C7').lerp(new THREE.Color('#38BDF8'), f * 0.35);
+    this.trainAccentMat.color.set('#38BDF8').lerp(new THREE.Color('#7DD3FC'), f * 0.3);
 
-    // 夜景发光层（客运站暖光玻璃/站台灯带、货运泛光灯/警示灯、列车车窗/前大灯/红尾灯）
-    this.stationWarmGlowMat.color.set('#64748B').lerp(new THREE.Color('#FFE09E'), glowF);
+    this.stationWarmGlowMat.color.set('#9AAAB8').lerp(new THREE.Color('#FFE2A3'), glowF);
     this.stationWarmGlowMat.emissiveIntensity = glowF * 1.85;
-    this.freightFloodMat.color.set('#CBD5E1').lerp(new THREE.Color('#FFF0C9'), glowF);
-    this.freightFloodMat.emissiveIntensity = glowF * 1.9;
-    this.beaconMat.emissiveIntensity = glowF * 1.6;
-    this.trainWindowMat.color.set('#334155').lerp(new THREE.Color('#FFE3A3'), glowF);
+    this.freightFloodMat.color.set('#E2E6EA').lerp(new THREE.Color('#FFF0C9'), glowF);
+    this.freightFloodMat.emissiveIntensity = glowF * 1.85;
+    this.beaconMat.emissiveIntensity = glowF * 1.5;
+    this.trainWindowMat.color.set('#64748B').lerp(new THREE.Color('#FFE4A6'), glowF);
     this.trainWindowMat.emissiveIntensity = glowF * 1.75;
-    this.trainHeadlightMat.emissiveIntensity = 0.15 + glowF * 2.4;
-    this.trainTaillightMat.emissiveIntensity = 0.1 + glowF * 1.85;
+    this.trainHeadlightMat.emissiveIntensity = 0.12 + glowF * 2.35;
+    this.trainTaillightMat.emissiveIntensity = 0.08 + glowF * 1.8;
 
     for (let i = 0; i < this.freightMats.length; i++) {
       this.freightMats[i].color
