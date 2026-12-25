@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <clipPath id="squircle">
+      <rect x="2" y="2" width="60" height="60" rx="15" />
+    </clipPath>
+    <linearGradient id="paperBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F4EE" />
+      <stop offset="100%" stop-color="#ECE7DC" />
+    </linearGradient>
+    <linearGradient id="waterGrad" x1="4" y1="36" x2="48" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C8E0E6" />
+      <stop offset="100%" stop-color="#B0CFD9" />
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#squircle)">
+    <!-- 极简纸感底图 -->
+    <rect x="2" y="2" width="60" height="60" fill="url(#paperBg)" />
+
+    <!-- 柔和河湾水体 -->
+    <path d="M2 38 C15 35, 22 46, 36 47 C47 48, 55 43, 62 46 L62 62 L2 62 Z" fill="url(#waterGrad)" />
+
+    <!-- 细微建筑规划底图网格线 -->
+    <path d="M18 2 V62 M34 2 V62 M50 2 V62 M2 18 H62 M2 34 H62" stroke="#D7D0C2" stroke-width="0.6" opacity="0.45" />
+
+    <!-- 纸艺柔和投影 -->
+    <ellipse cx="33.5" cy="40.5" rx="18" ry="6.5" fill="#7D766B" opacity="0.14" />
+
+    <!-- 左侧暖杏商业白模（2.5D 等轴体块） -->
+    <polygon points="15,28 23,24 31,28 23,32" fill="#FAF4EA" />
+    <polygon points="15,28 23,32 23,41 15,37" fill="#E8DEC9" />
+    <polygon points="23,32 31,28 31,37 23,41" fill="#D8CCB6" />
+    <polygon points="15,28 23,24 31,28 23,32" stroke="#B6AC9A" stroke-width="0.7" stroke-linejoin="round" />
+
+    <!-- 中央冷月白高层办公主塔（2.5D 微色白模） -->
+    <polygon points="25,15 34,10.5 43,15 34,19.5" fill="#F8FAFC" />
+    <polygon points="25,15 34,19.5 34,40.5 25,36" fill="#E2E8F0" />
+    <polygon points="34,19.5 43,15 43,36 34,40.5" fill="#CBD5E1" />
+    <!-- 写字楼极简顶环微光 -->
+    <polyline points="26,18.2 34,22.2 42,18.2" stroke="#38BDF8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+    <polygon points="25,15 34,10.5 43,15 34,19.5" stroke="#94A3B8" stroke-width="0.7" stroke-linejoin="round" />
+
+    <!-- 右侧象牙白低密坡顶住宅 -->
+    <polygon points="39,27 46,23.5 53,27 46,30.5" fill="#FDFBF7" />
+    <polygon points="39,27 46,30.5 46,39.5 39,36" fill="#EAE4D8" />
+    <polygon points="46,30.5 53,27 53,36 46,39.5" fill="#D8D0C2" />
+    <polygon points="39,27 46,23.5 53,27 46,30.5" stroke="#B6AC9A" stroke-width="0.7" stroke-linejoin="round" />
+
+    <!-- Mini Metro 风格高饱和轨交弧线 -->
+    <path d="M6 48 C18 46, 24 47, 34 45 C44 43, 51 45, 59 38" stroke="#0EA5E9" stroke-width="3.6" stroke-linecap="round" />
+    <path d="M10 54 C22 52, 32 51, 46 47" stroke="#E05A47" stroke-width="2.8" stroke-linecap="round" />
+
+    <!-- 轨交换乘站经典白心圆环 -->
+    <circle cx="34" cy="45" r="4.4" fill="#FFFFFF" stroke="#0284C7" stroke-width="2.4" />
+    <circle cx="46.5" cy="46.5" r="3.2" fill="#FFFFFF" stroke="#E05A47" stroke-width="2" />
+  </g>
+
+  <!-- 柔和外边框 -->
+  <rect x="2" y="2" width="60" height="60" rx="15" stroke="#D6CFC0" stroke-width="1.2" />
+</svg>
