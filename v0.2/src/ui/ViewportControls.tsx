@@ -1,0 +1,272 @@
+import { useState } from 'react';
+import {
+  Compass,
+  Eye,
+  EyeOff,
+  Layers,
+  Moon,
+  Sparkles,
+  Sun,
+  Sunrise,
+  Sunset,
+  TrainFront,
+} from 'lucide-react';
+import { ATMOSPHERE_CONFIGS, OVERLAY_META } from '../config/balance';
+import { useGameStore } from '../store/useGameStore';
+import type { AtmospherePreset, OverlayMode } from '../types/world';
+
+interface ViewportControlsProps {
+  azimuthDeg: number;
+  onResetNorth: () => void;
+}
+
+const ATMOSPHERE_ICONS: Record<AtmospherePreset, typeof Sun> = {
+  morning: Sunrise,
+  noon: Sun,
+  dusk: Sunset,
+  night: Moon,
+};
+
+const OVERLAY_KEYS: OverlayMode[] = ['none', 'traffic', 'price', 'industry', 'education', 'noise'];
+
+/**
+ * 右侧竖排紧凑高德风格视图控栏：
+ * - 零横向占用，彻底杜绝与底部居中工具栏重叠
+ * - 热力图层与氛围光采用向左弹出的清爽折叠浮层
+ * - 内置独立「地下地铁透视视图」一键开关
+ */
+export function ViewportControls({ azimuthDeg, onResetNorth }: ViewportControlsProps) {
+  const viewMode = useGameStore((s) => s.viewMode);
+  const toggleViewMode = useGameStore((s) => s.toggleViewMode);
+  const undergroundMode = useGameStore((s) => s.undergroundMode);
+  const toggleUndergroundMode = useGameStore((s) => s.toggleUndergroundMode);
+  const atmosphere = useGameStore((s) => s.atmosphere);
+  const setAtmosphere = useGameStore((s) => s.setAtmosphere);
+  const overlay = useGameStore((s) => s.overlay);
+  const setOverlay = useGameStore((s) => s.setOverlay);
+  const quality = useGameStore((s) => s.quality);
+  const setQuality = useGameStore((s) => s.setQuality);
+  const pureView = useGameStore((s) => s.pureView);
+  const togglePureView = useGameStore((s) => s.togglePureView);
+
+  const [openMenu, setOpenMenu] = useState<'none' | 'overlay' | 'atmosphere'>('none');
+
+  const isDark = ATMOSPHERE_CONFIGS[atmosphere].isDark;
+  const glass = isDark
+    ? 'bg-slate-900/84 text-slate-100 border-slate-700/75'
+    : 'bg-white/88 text-slate-800 border-stone-200/95';
+
+  if (pureView) {
+    return (
+      <button
+        type="button"
+        onClick={togglePureView}
+        className={`fixed bottom-5 right-5 z-30 flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium shadow-md backdrop-blur-md transition hover:scale-105 ${glass}`}
+        title="退出纯欣赏模式"
+      >
+        <Eye className="h-3.5 w-3.5" />
+        恢复界面
+      </button>
+    );
+  }
+
+  const ActiveAtmIcon = ATMOSPHERE_ICONS[atmosphere];
+  const activeOverlayMeta = OVERLAY_META[overlay];
+
+  return (
+    <>
+      {/* 地下地铁透视模式柔和状态胶囊（位于顶部新闻条下方） */}
+      {undergroundMode && (
+        <div className="pointer-events-none fixed inset-x-0 top-16 z-20 flex justify-center">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-sky-500/40 bg-sky-600/90 px-3.5 py-1 text-xs font-medium text-white shadow-md backdrop-blur-md">
+            <TrainFront className="h-3.5 w-3.5" />
+            <span>地下轨交透视视图 · 地上建筑与地表已半透明化</span>
+            <button
+              type="button"
+              onClick={toggleUndergroundMode}
+              className="ml-1 rounded-full bg-white/20 px-2 py-0.5 text-[11px] hover:bg-white/30"
+            >
+              返回地上
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 热力图色觉无障碍图例（固定左下角，绝不与工具栏/诊断卡冲突） */}
+      {overlay !== 'none' && (
+        <div
+          className={`fixed bottom-5 left-5 z-20 w-48 rounded-2xl border px-3 py-2.5 shadow-sm backdrop-blur-md ${glass}`}
+        >
+          <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium">
+            <span>{activeOverlayMeta.label}图层</span>
+            <button
+              type="button"
+              onClick={() => setOverlay('none')}
+              className="text-[10px] opacity-55 hover:opacity-100"
+            >
+              关闭
+            </button>
+          </div>
+          <div
+            className="h-2 w-full rounded-full"
+            style={{ background: activeOverlayMeta.gradient }}
+          />
+          <div className="mt-1 flex justify-between text-[10px] opacity-65">
+            <span>{activeOverlayMeta.lowLabel}</span>
+            <span>{activeOverlayMeta.highLabel}</span>
+          </div>
+        </div>
+      )}
+
+      {/* 右侧竖排紧凑高德风视口控栏 */}
+      <div className="fixed bottom-5 right-4 z-20 flex flex-col items-end gap-2">
+        {/* 向左弹出的二级浮层（热力图 / 氛围光） */}
+        <div className="relative flex items-center gap-2">
+          {openMenu === 'overlay' && (
+            <div
+              className={`mr-1 flex flex-col gap-1 rounded-2xl border p-1.5 shadow-lg backdrop-blur-md ${glass}`}
+            >
+              {OVERLAY_KEYS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setOverlay(key);
+                    setOpenMenu('none');
+                  }}
+                  className={`whitespace-nowrap rounded-xl px-3 py-1.5 text-left text-xs font-medium transition ${
+                    overlay === key
+                      ? 'bg-slate-900 text-white dark:bg-sky-600'
+                      : 'opacity-80 hover:bg-black/5 hover:opacity-100'
+                  }`}
+                >
+                  {OVERLAY_META[key].label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {openMenu === 'atmosphere' && (
+            <div
+              className={`mr-1 flex flex-col gap-1 rounded-2xl border p-1.5 shadow-lg backdrop-blur-md ${glass}`}
+            >
+              {(Object.keys(ATMOSPHERE_CONFIGS) as AtmospherePreset[]).map((key) => {
+                const Icon = ATMOSPHERE_ICONS[key];
+                const active = atmosphere === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      setAtmosphere(key);
+                      setOpenMenu('none');
+                    }}
+                    className={`flex items-center gap-2 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                      active
+                        ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                        : 'opacity-80 hover:bg-black/5 hover:opacity-100'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{ATMOSPHERE_CONFIGS[key].label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* 竖排按钮组 */}
+          <div className="flex flex-col items-center gap-2">
+            {/* 纯欣赏 + 画质 + 氛围光 + 热力图 */}
+            <div className={`flex flex-col items-center gap-1 rounded-2xl border p-1 shadow-sm backdrop-blur-md ${glass}`}>
+              <button
+                type="button"
+                onClick={() => setOpenMenu((m) => (m === 'overlay' ? 'none' : 'overlay'))}
+                title="专题热力图层"
+                className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                  overlay !== 'none' || openMenu === 'overlay'
+                    ? 'bg-sky-500/18 text-sky-600 dark:text-sky-300'
+                    : 'opacity-70 hover:bg-black/5 hover:opacity-100'
+                }`}
+              >
+                <Layers className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setOpenMenu((m) => (m === 'atmosphere' ? 'none' : 'atmosphere'))}
+                title={`氛围光照：${ATMOSPHERE_CONFIGS[atmosphere].label}`}
+                className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                  openMenu === 'atmosphere'
+                    ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                    : 'opacity-75 hover:bg-black/5 hover:opacity-100'
+                }`}
+              >
+                <ActiveAtmIcon className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setQuality(quality === 'high' ? 'eco' : 'high')}
+                title={`画质：${quality === 'high' ? '柔光高画质' : '节能流畅'}（点击切换）`}
+                className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                  quality === 'high' ? 'opacity-80 hover:bg-black/5' : 'text-emerald-600 opacity-90'
+                }`}
+              >
+                <Sparkles className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={togglePureView}
+                title="一键隐藏 UI 纯欣赏模式"
+                className="flex h-9 w-9 items-center justify-center rounded-xl opacity-70 transition hover:bg-black/5 hover:opacity-100"
+              >
+                <EyeOff className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* 独立地下地铁视图按钮 */}
+            <button
+              type="button"
+              onClick={toggleUndergroundMode}
+              title="切换地下地铁透视视图"
+              className={`flex h-10 w-10 items-center justify-center rounded-full border shadow-sm backdrop-blur-md transition hover:scale-105 ${
+                undergroundMode
+                  ? 'border-sky-500 bg-sky-600 text-white'
+                  : glass
+              }`}
+            >
+              <TrainFront className="h-4 w-4" />
+            </button>
+
+            {/* 指南针复位 */}
+            <button
+              type="button"
+              onClick={onResetNorth}
+              title="指南针正北复位"
+              className={`flex h-10 w-10 items-center justify-center rounded-full border shadow-sm backdrop-blur-md transition hover:scale-105 ${glass}`}
+            >
+              <Compass
+                className="h-4 w-4 transition-transform"
+                style={{ transform: `rotate(${-azimuthDeg}deg)` }}
+              />
+            </button>
+
+            {/* 高德式 2D / 3D 白模切换 */}
+            <button
+              type="button"
+              onClick={toggleViewMode}
+              title="切换 2D 平面 / 2.5D 微色白模视图"
+              className={`flex h-11 w-11 items-center justify-center rounded-full border text-xs font-bold tracking-wide shadow-md backdrop-blur-md transition hover:scale-105 ${
+                viewMode === '3d' ? 'border-sky-500 bg-sky-600 text-white' : glass
+              }`}
+            >
+              {viewMode === '2d' ? '2D' : '3D'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}

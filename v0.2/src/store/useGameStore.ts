@@ -1,0 +1,287 @@
+import { create } from 'zustand';
+import { DISTRICT_PRESETS } from '../config/balance';
+import type { SimulationDriver } from '../driver/SimulationDriver';
+import { WorkerDriver } from '../driver/WorkerDriver';
+import { downloadSaveJson, saveAutoCity } from '../sim/storage';
+import type {
+  AtmospherePreset,
+  DensityLevel,
+  DistrictOverlapInfo,
+  DistrictSnapshot,
+  InspectorData,
+  OverlayMode,
+  PlayerCommand,
+  QualityPreset,
+  RenderSnapshot,
+  RoadTier,
+  SaveFileV1,
+  SimSpeed,
+  ToolMode,
+  ViewMode,
+  ZoneRatioMap,
+} from '../types/world';
+
+export interface CameraFlyTarget {
+  x: number;
+  z: number;
+  nonce: number;
+}
+
+interface GameStoreState {
+  driver: SimulationDriver;
+  snapshot: RenderSnapshot | null;
+  viewMode: ViewMode;
+  undergroundMode: boolean;
+  atmosphere: AtmospherePreset;
+  overlay: OverlayMode;
+  quality: QualityPreset;
+  pureView: boolean;
+  activeTool: ToolMode;
+  roadTier: RoadTier;
+  speed: SimSpeed;
+  speedBeforeModal: SimSpeed | null;
+  inspector: InspectorData | null;
+  editingDistrictId: string | null;
+  transformingDistrictId: string | null;
+  overlapPrompt: DistrictOverlapInfo | null;
+  flyTarget: CameraFlyTarget | null;
+
+  /** 自动记忆上次使用的片区预设与比例（即划即用，非阻塞） */
+  lastPresetRatios: ZoneRatioMap;
+  lastPresetDensity: DensityLevel;
+
+  initDriver: () => void;
+  setViewMode: (mode: ViewMode) => void;
+  toggleViewMode: () => void;
+  setUndergroundMode: (on: boolean) => void;
+  toggleUndergroundMode: () => void;
+  setAtmosphere: (preset: AtmospherePreset) => void;
+  setOverlay: (overlay: OverlayMode) => void;
+  setQuality: (quality: QualityPreset) => void;
+  togglePureView: () => void;
+  setActiveTool: (tool: ToolMode) => void;
+  setRoadTier: (tier: RoadTier) => void;
+  setSpeed: (speed: SimSpeed) => void;
+  inspectEntity: (kind: InspectorData['kind'], id: string) => void;
+  clearInspector: () => void;
+  openDistrictPopover: (districtId: string) => void;
+  closeDistrictPopover: () => void;
+  startDistrictTransform: (districtId: string) => void;
+  stopDistrictTransform: () => void;
+  submitBrushedDistrict: (cells: number[]) => Promise<void>;
+  resolveOverlap: (merge: boolean) => void;
+  rememberDistrictPreset: (ratios: ZoneRatioMap, density: DensityLevel) => void;
+  flyTo: (x: number, z: number, overlay?: OverlayMode) => void;
+  dispatchCommand: (cmd: PlayerCommand) => void;
+  exportSaveFile: () => Promise<void>;
+  importSaveFile: (save: SaveFileV1) => void;
+  createNewMap: () => void;
+  getEditingDistrict: () => DistrictSnapshot | null;
+}
+
+const workerDriver = new WorkerDriver();
+
+export const useGameStore = create<GameStoreState>((set, get) => ({
+  driver: workerDriver,
+  snapshot: null,
+  viewMode: '2d',
+  undergroundMode: false,
+  atmosphere: 'noon',
+  overlay: 'none',
+  quality: 'high',
+  pureView: false,
+  activeTool: 'select',
+  roadTier: 'arterial',
+  speed: 1,
+  speedBeforeModal: null,
+  inspector: null,
+  editingDistrictId: null,
+  transformingDistrictId: null,
+  overlapPrompt: null,
+  flyTarget: null,
+  lastPresetRatios: { ...DISTRICT_PRESETS[0].ratios },
+  lastPresetDensity: DISTRICT_PRESETS[0].density,
+
+  initDriver: () => {
+    const { driver } = get();
+    driver.subscribe((snapshot) => {
+      set((state) => {
+        // 如果新创建了片区，自动弹出配置浮窗并暂时暂停游戏，待玩家应用后再恢复生长
+        const prevCount = state.snapshot?.districts.length ?? 0;
+        let nextEditing = state.editingDistrictId;
+        let nextSpeed = state.speed;
+        let nextSavedSpeed = state.speedBeforeModal;
+        if (prevCount > 0 && snapshot.districts.length > prevCount) {
+          nextEditing = snapshot.districts[snapshot.districts.length - 1].id;
+          if (state.speed !== 0) {
+            nextSavedSpeed = state.speed;
+            nextSpeed = 0;
+            driver.dispatch({ type: 'SET_SPEED', speed: 0 });
+          }
+        }
+        return {
+          snapshot,
+          editingDistrictId: nextEditing,
+          speed: nextSpeed,
+          speedBeforeModal: nextSavedSpeed,
+        };
+      });
+      const currentIns = get().inspector;
+      if (currentIns) {
+        void driver.requestInspector(currentIns.kind, currentIns.id).then((data) => {
+          if (data) set({ inspector: data });
+        });
+      }
+    });
+    driver.start();
+  },
+
+  setViewMode: (viewMode) => set({ viewMode }),
+  toggleViewMode: () => set((s) => ({ viewMode: s.viewMode === '2d' ? '3d' : '2d' })),
+  setUndergroundMode: (undergroundMode) => set({ undergroundMode }),
+  toggleUndergroundMode: () => set((s) => ({ undergroundMode: !s.undergroundMode })),
+  setAtmosphere: (atmosphere) => set({ atmosphere }),
+  setOverlay: (overlay) => set({ overlay }),
+  setQuality: (quality) => set({ quality }),
+  togglePureView: () => set((s) => ({ pureView: !s.pureView })),
+
+  setActiveTool: (activeTool) => {
+    set({
+      activeTool,
+      // 切到地铁工具时自动进入地下视图；切回观察/修路/划片区/拆改时自动退出地下视图
+      undergroundMode: activeTool === 'metro',
+    });
+  },
+
+  setRoadTier: (roadTier) => set({ roadTier }),
+
+  setSpeed: (speed) => {
+    get().driver.dispatch({ type: 'SET_SPEED', speed });
+    set({ speed });
+  },
+
+  inspectEntity: (kind, id) => {
+    void get()
+      .driver.requestInspector(kind, id)
+      .then((data) => {
+        if (data) set({ inspector: data });
+      });
+  },
+
+  clearInspector: () => set({ inspector: null }),
+  openDistrictPopover: (districtId) => {
+    const { speed, speedBeforeModal, driver } = get();
+    const saved = speedBeforeModal ?? (speed !== 0 ? speed : 1);
+    if (speed !== 0) driver.dispatch({ type: 'SET_SPEED', speed: 0 });
+    set({ editingDistrictId: districtId, overlapPrompt: null, speed: 0, speedBeforeModal: saved });
+  },
+
+  closeDistrictPopover: () => {
+    const { speedBeforeModal, driver } = get();
+    const resumeSpeed = speedBeforeModal ?? 1;
+    driver.dispatch({ type: 'SET_SPEED', speed: resumeSpeed });
+    set({ editingDistrictId: null, overlapPrompt: null, speed: resumeSpeed, speedBeforeModal: null });
+  },
+
+  startDistrictTransform: (districtId) => {
+    const { speed, speedBeforeModal, driver } = get();
+    const saved = speedBeforeModal ?? (speed !== 0 ? speed : 1);
+    if (speed !== 0) driver.dispatch({ type: 'SET_SPEED', speed: 0 });
+    set({
+      transformingDistrictId: districtId,
+      inspector: null,
+      editingDistrictId: null,
+      overlapPrompt: null,
+      speed: 0,
+      speedBeforeModal: saved,
+    });
+  },
+
+  stopDistrictTransform: () => {
+    const { speedBeforeModal, driver } = get();
+    const resumeSpeed = speedBeforeModal ?? 1;
+    driver.dispatch({ type: 'SET_SPEED', speed: resumeSpeed });
+    set({ transformingDistrictId: null, speed: resumeSpeed, speedBeforeModal: null });
+  },
+
+  submitBrushedDistrict: async (cells) => {
+    if (cells.length < 4) return;
+    const info = await get().driver.checkDistrictOverlap(cells);
+    if (info.allCells.length < 4) return;
+
+    if (info.hasOverlap && info.existingDistrictId) {
+      const { speed, speedBeforeModal, driver } = get();
+      const saved = speedBeforeModal ?? (speed !== 0 ? speed : 1);
+      if (speed !== 0) driver.dispatch({ type: 'SET_SPEED', speed: 0 });
+      set({ overlapPrompt: info, editingDistrictId: null, speed: 0, speedBeforeModal: saved });
+    } else {
+      const { lastPresetRatios, lastPresetDensity } = get();
+      get().driver.dispatch({
+        type: 'CREATE_DISTRICT',
+        cells: info.nonOverlapCells,
+        targetRatios: lastPresetRatios,
+        density: lastPresetDensity,
+      });
+    }
+  },
+
+  resolveOverlap: (merge) => {
+    const prompt = get().overlapPrompt;
+    if (!prompt) return;
+    if (merge && prompt.existingDistrictId) {
+      get().driver.dispatch({
+        type: 'MERGE_DISTRICT',
+        targetDistrictId: prompt.existingDistrictId,
+        cells: prompt.allCells,
+      });
+      set({ overlapPrompt: null, editingDistrictId: prompt.existingDistrictId });
+    } else {
+      if (prompt.nonOverlapCells.length >= 4) {
+        const { lastPresetRatios, lastPresetDensity } = get();
+        get().driver.dispatch({
+          type: 'CREATE_DISTRICT',
+          cells: prompt.nonOverlapCells,
+          targetRatios: lastPresetRatios,
+          density: lastPresetDensity,
+        });
+      }
+      set({ overlapPrompt: null });
+    }
+  },
+
+  rememberDistrictPreset: (ratios, density) =>
+    set({ lastPresetRatios: { ...ratios }, lastPresetDensity: density }),
+
+  flyTo: (x, z, overlay) => {
+    set((s) => ({
+      flyTarget: { x, z, nonce: Date.now() },
+      overlay: overlay !== undefined ? overlay : s.overlay,
+    }));
+  },
+
+  dispatchCommand: (cmd) => get().driver.dispatch(cmd),
+
+  exportSaveFile: async () => {
+    const save = await get().driver.requestExportSave();
+    await saveAutoCity(save);
+    downloadSaveJson(save);
+  },
+
+  importSaveFile: (save) => {
+    get().driver.dispatch({ type: 'LOAD_SAVE', save });
+    void saveAutoCity(save);
+    set({ inspector: null, editingDistrictId: null, overlapPrompt: null });
+  },
+
+  createNewMap: () => {
+    const nextSeed = Math.floor(Date.now() % 1000000) + 1000;
+    get().driver.dispatch({ type: 'NEW_MAP', seed: nextSeed });
+    set({ inspector: null, editingDistrictId: null, overlapPrompt: null });
+  },
+
+  getEditingDistrict: () => {
+    const { snapshot, editingDistrictId } = get();
+    if (!snapshot || !editingDistrictId) return null;
+    return snapshot.districts.find((d) => d.id === editingDistrictId) ?? null;
+  },
+}));
