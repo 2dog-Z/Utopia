@@ -18,14 +18,14 @@ export class CameraRig {
   private distance: number = BALANCE.camera.defaultDistance;
   private desiredDistance: number = BALANCE.camera.defaultDistance;
 
-  private pitch: number = BALANCE.camera.pitch2D;
-  private desiredPitch: number = BALANCE.camera.pitch2D;
+  private pitch: number = BALANCE.camera.pitch3D;
+  private desiredPitch: number = BALANCE.camera.pitch3D;
 
-  private azimuth = 0;
-  private desiredAzimuth = 0;
+  private azimuth = -0.35;
+  private desiredAzimuth = -0.35;
 
-  private extrudeFactor = 0.04;
-  private desiredExtrude = 0.04;
+  private extrudeFactor = 1.0;
+  private desiredExtrude = 1.0;
   private currentMapSize = 64;
   private panLimit = 26;
   private maxDistance: number = BALANCE.camera.maxDistance;
