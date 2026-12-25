@@ -42,7 +42,8 @@ interface TrainVisual {
 export class RoadTransitLayer {
   public readonly group = new THREE.Group();
   private surfaceRoadGroup = new THREE.Group();
-  private surfaceEntranceGroup = new THREE.Group();
+  private metroEntranceGroup = new THREE.Group();
+  private busSurfaceGroup = new THREE.Group();
   private busRouteLinesGroup = new THREE.Group();
   private undergroundMetroGroup = new THREE.Group();
 
@@ -126,7 +127,8 @@ export class RoadTransitLayer {
     this.group.add(this.surfaceRoadGroup);
     this.group.add(this.junctionGroup);
     this.group.add(this.busRouteLinesGroup);
-    this.group.add(this.surfaceEntranceGroup);
+    this.group.add(this.metroEntranceGroup);
+    this.group.add(this.busSurfaceGroup);
     this.group.add(this.undergroundMetroGroup);
     // 默认处于地上视图：隐藏地下地铁管线与地面公交线路带（只保留公交车与站点、地铁地表出入口）
     this.undergroundMetroGroup.visible = false;
@@ -135,7 +137,8 @@ export class RoadTransitLayer {
 
   public setShowBusRoutes(show: boolean): void {
     this.showBusRoutes = show;
-    this.busRouteLinesGroup.visible = show || this.overlay === 'traffic';
+    this.busRouteLinesGroup.visible =
+      this.isBusFocus || (!this.isUnderground && (show || this.overlay === 'traffic'));
   }
 
   private sampleSurfaceY(wx: number, wz: number): number {
@@ -220,7 +223,8 @@ export class RoadTransitLayer {
     if (transitSig !== this.lastTransitSig) {
       this.lastTransitSig = transitSig;
       this.undergroundMetroGroup.clear();
-      this.surfaceEntranceGroup.clear();
+      this.metroEntranceGroup.clear();
+      this.busSurfaceGroup.clear();
       this.busRouteLinesGroup.clear();
       this.trains = [];
       for (const line of transitLines) {
@@ -795,13 +799,13 @@ export class RoadTransitLayer {
         surfOuter.position.set(st.x, surfY + 0.08, st.z);
         surfOuter.renderOrder = 10;
         surfOuter.userData = { pickKind: 'station', pickId: st.id };
-        this.surfaceEntranceGroup.add(surfOuter);
+        this.metroEntranceGroup.add(surfOuter);
 
         const surfInner = new THREE.Mesh(new THREE.CylinderGeometry(surfR * 0.56, surfR * 0.56, 0.18, 18), ringInnerMat);
         surfInner.position.set(st.x, surfY + 0.09, st.z);
         surfInner.renderOrder = 11;
         surfInner.userData = { pickKind: 'station', pickId: st.id };
-        this.surfaceEntranceGroup.add(surfInner);
+        this.metroEntranceGroup.add(surfInner);
       }
 
       if (curvePath.curves.length > 0) {
@@ -861,12 +865,12 @@ export class RoadTransitLayer {
         const stop = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.26, 0.42), ringOuterMat);
         stop.position.set(st.x, stY + 0.12, st.z);
         stop.userData = { pickKind: 'station', pickId: st.id };
-        this.surfaceEntranceGroup.add(stop);
+        this.busSurfaceGroup.add(stop);
 
         const cap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.24), ringInnerMat);
         cap.position.set(st.x, stY + 0.13, st.z);
         cap.userData = { pickKind: 'station', pickId: st.id };
-        this.surfaceEntranceGroup.add(cap);
+        this.busSurfaceGroup.add(cap);
       }
 
       if (curvePath.curves.length > 0) {
@@ -881,7 +885,7 @@ export class RoadTransitLayer {
         const pairs = Math.max(1, Math.min(4, Math.ceil(line.trainCount / 2)));
         for (let i = 0; i < pairs; i++) {
           const fwdMesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.66), busMat);
-          this.surfaceEntranceGroup.add(fwdMesh);
+          this.busSurfaceGroup.add(fwdMesh);
           this.trains.push({
             curve: curvePath,
             curveLen,
@@ -895,7 +899,7 @@ export class RoadTransitLayer {
           });
 
           const revMesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.66), busMat);
-          this.surfaceEntranceGroup.add(revMesh);
+          this.busSurfaceGroup.add(revMesh);
           this.trains.push({
             curve: curvePath,
             curveLen,
@@ -973,7 +977,14 @@ export class RoadTransitLayer {
 
   private applySurfaceDimming(): void {
     const dim = this.isUnderground || this.isBusFocus;
+    // 地铁视图：仅展示地铁管线/列车/地铁出入口，彻底隐藏公交线路、公交站与公交车
+    // 公交视图：仅展示公交线路/公交站/公交车，彻底隐藏地铁管线与地铁出入口
     this.undergroundMetroGroup.visible = this.isUnderground;
+    this.metroEntranceGroup.visible = !this.isBusFocus;
+    this.busSurfaceGroup.visible = !this.isUnderground;
+    this.busRouteLinesGroup.visible =
+      this.isBusFocus || (!this.isUnderground && (this.showBusRoutes || this.overlay === 'traffic'));
+
     const roadOp = dim ? 0.22 : 1.0;
     for (const v of this.roads.values()) {
       this.updateRoadColor(v);
@@ -982,8 +993,6 @@ export class RoadTransitLayer {
       v.strokeMat.opacity = roadOp;
       v.strokeMat.depthWrite = !dim;
     }
-    this.busRouteLinesGroup.visible =
-      this.isBusFocus || (!this.isUnderground && (this.showBusRoutes || this.overlay === 'traffic'));
     this.carMat.opacity = dim ? 0.12 : 1.0;
     this.carReturnMat.opacity = dim ? 0.12 : 1.0;
     this.centerLineMat.opacity = dim ? 0.12 : 0.65;

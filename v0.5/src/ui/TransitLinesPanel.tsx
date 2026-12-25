@@ -116,6 +116,7 @@ export function TransitLinesPanel() {
                         e.stopPropagation();
                         setExpandedLineId((cur) => (cur === line.id ? null : line.id));
                         setActiveTransitLineId(line.id);
+                        setActiveTool(line.mode === 'bus' ? 'bus' : 'metro');
                       }}
                       title={line.name}
                       className={`text-xs font-medium ${
