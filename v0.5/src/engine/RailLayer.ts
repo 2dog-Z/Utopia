@@ -176,18 +176,22 @@ export class RailLayer {
 
     this.lampHaloTex = this.createSoftGlowTexture();
     this.lampHeadMat = new THREE.MeshBasicMaterial({
-      color: '#FFE09A',
+      color: '#FFE4A3',
       transparent: true,
       opacity: 0,
       depthWrite: false,
     });
     this.lampHaloMat = new THREE.MeshBasicMaterial({
       map: this.lampHaloTex,
-      color: '#FFCE75',
+      color: '#FFD07A',
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     });
     this.lampGroup.visible = false;
 
@@ -206,34 +210,28 @@ export class RailLayer {
     c.height = size;
     const ctx = c.getContext('2d')!;
 
-    // 1. 浅暖纸灰路基边带
+    // 1. 浅暖纸灰路基边带（更纤细利落）
     ctx.fillStyle = '#E8E3D9';
     ctx.fillRect(0, 0, size, size);
 
-    // 两侧极细外描边（与高德道路边线同色系）
-    ctx.fillStyle = '#B8B2A6';
-    ctx.fillRect(10, 0, 6, size);
-    ctx.fillRect(size - 16, 0, 6, size);
+    // 两侧极细外描边
+    ctx.fillStyle = '#B5AFA3';
+    ctx.fillRect(14, 0, 8, size);
+    ctx.fillRect(size - 22, 0, 8, size);
 
-    // 2. 中央图例轨道槽（经典地图黑白相间虚线，低饱和暖灰 + 象牙白）
-    const bandX = 34;
-    const bandW = size - 68;
-    // 槽外细框线
-    ctx.fillStyle = '#8F8A81';
-    ctx.fillRect(bandX - 6, 0, bandW + 12, size);
+    // 2. 中央图例轨道槽（经典地图黑白相间长虚线：每 128px 一完整周期，黑白更修长清晰）
+    const bandX = 42;
+    const bandW = size - 84;
+    ctx.fillStyle = '#8A857C';
+    ctx.fillRect(bandX - 8, 0, bandW + 16, size);
 
-    // 4 组完整等长虚线节拍（每组 64px：32px 暖石灰 + 32px 象牙白）
-    const period = 64;
+    const period = 128;
     for (let y = 0; y < size; y += period) {
-      ctx.fillStyle = '#8A857C';
+      ctx.fillStyle = '#858077';
       ctx.fillRect(bandX, y, bandW, period / 2);
       ctx.fillStyle = '#FAF7F0';
       ctx.fillRect(bandX, y + period / 2, bandW, period / 2);
     }
-
-    // 中线极细分隔线，体现复线干线精致感
-    ctx.fillStyle = 'rgba(138, 133, 124, 0.35)';
-    ctx.fillRect(size / 2 - 2, 0, 4, size);
 
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -347,8 +345,8 @@ export class RailLayer {
       const vecs = seg.points.map(([x, y, z]) => new THREE.Vector3(x, y + 0.045, z));
       const curve = new THREE.CatmullRomCurve3(vecs, false, 'centripetal', 0.2);
       const len = Math.max(1, curve.getLength());
-      // 每 5.6 世界单位平铺 1 张 256px 图例贴图（4 组虚线节拍，单节 0.7 格，清爽像高德地图）
-      const geo = this.createUVRibbonGeometry(curve, 0.92, Math.max(18, Math.round(len * 1.5)), len / 5.6);
+      // 纤细高德铁路图例线（宽 0.56，每 6.4 格平铺 2 组黑白节拍，单段黑白长 1.6 格）
+      const geo = this.createUVRibbonGeometry(curve, 0.56, Math.max(18, Math.round(len * 1.5)), len / 6.4);
       const mesh = new THREE.Mesh(geo, this.trackBaseMat);
       mesh.receiveShadow = true;
       mesh.castShadow = seg.isBridge;
@@ -367,9 +365,9 @@ export class RailLayer {
           sideVec.crossVectors(tan, up).normalize();
           const dirSign = i % 2 === 0 ? 1 : -1;
           lampPositions.push({
-            x: pt.x + sideVec.x * 0.62 * dirSign,
+            x: pt.x + sideVec.x * 0.44 * dirSign,
             y: pt.y,
-            z: pt.z + sideVec.z * 0.62 * dirSign,
+            z: pt.z + sideVec.z * 0.44 * dirSign,
           });
         }
       }
@@ -415,16 +413,18 @@ export class RailLayer {
       }
     }
 
-    // 批量实例化铁路夜景氛围路灯（仅 2 Draw Call：发光灯珠 + 柔和地面光晕）
+    // 批量实例化铁路夜景氛围路灯（仅 2 Draw Call：发光灯珠 + 柔和地面光晕；固定高 renderOrder 杜绝任意视角透明排序丢失）
     if (lampPositions.length > 0) {
-      const headGeo = new THREE.SphereGeometry(0.085, 8, 6);
-      const haloGeo = new THREE.PlaneGeometry(2.1, 2.1);
+      const headGeo = new THREE.SphereGeometry(0.1, 8, 6);
+      const haloGeo = new THREE.PlaneGeometry(2.2, 2.2);
       haloGeo.rotateX(-Math.PI / 2);
 
       const headInst = new THREE.InstancedMesh(headGeo, this.lampHeadMat, lampPositions.length);
       const haloInst = new THREE.InstancedMesh(haloGeo, this.lampHaloMat, lampPositions.length);
       headInst.frustumCulled = false;
       haloInst.frustumCulled = false;
+      haloInst.renderOrder = 25;
+      headInst.renderOrder = 26;
 
       const dummy = new THREE.Object3D();
       for (let i = 0; i < lampPositions.length; i++) {
@@ -434,7 +434,7 @@ export class RailLayer {
         dummy.updateMatrix();
         headInst.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(p.x, p.y + 0.05, p.z);
+        dummy.position.set(p.x, p.y + 0.09, p.z);
         dummy.updateMatrix();
         haloInst.setMatrixAt(i, dummy.matrix);
       }

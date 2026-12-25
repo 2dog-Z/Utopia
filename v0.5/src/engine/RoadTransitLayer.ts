@@ -140,7 +140,11 @@ export class RoadTransitLayer {
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     });
     this.streetLampGroup.visible = false;
 
@@ -208,7 +212,7 @@ export class RoadTransitLayer {
 
     if (positions.length === 0) return;
 
-    const headGeo = new THREE.SphereGeometry(0.08, 8, 6);
+    const headGeo = new THREE.SphereGeometry(0.1, 8, 6);
     const haloGeo = new THREE.PlaneGeometry(1, 1);
     haloGeo.rotateX(-Math.PI / 2);
 
@@ -216,6 +220,8 @@ export class RoadTransitLayer {
     const haloInst = new THREE.InstancedMesh(haloGeo, this.streetLampHaloMat, positions.length);
     headInst.frustumCulled = false;
     haloInst.frustumCulled = false;
+    haloInst.renderOrder = 25;
+    headInst.renderOrder = 26;
 
     const dummy = new THREE.Object3D();
     for (let i = 0; i < positions.length; i++) {
@@ -225,7 +231,7 @@ export class RoadTransitLayer {
       dummy.updateMatrix();
       headInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(p.x, p.y + 0.055, p.z);
+      dummy.position.set(p.x, p.y + 0.095, p.z);
       dummy.scale.set(p.haloScale, 1, p.haloScale);
       dummy.updateMatrix();
       haloInst.setMatrixAt(i, dummy.matrix);
