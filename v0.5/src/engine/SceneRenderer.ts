@@ -210,7 +210,7 @@ export class SceneRenderer {
     this.terrainLayer = new TerrainLayer();
     this.buildingLayer = new BuildingLayer();
     this.roadTransitLayer = new RoadTransitLayer();
-    this.railLayer = new RailLayer();
+    this.railLayer = new RailLayer(this.renderer.capabilities.getMaxAnisotropy());
 
     this.scene.add(this.terrainLayer.group);
     this.scene.add(this.roadTransitLayer.group);
