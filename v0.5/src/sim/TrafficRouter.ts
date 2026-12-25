@@ -1,7 +1,7 @@
 import { BALANCE } from '../config/balance';
 import type { JunctionType, RoadNodeItem, RoadTier } from '../types/world';
 
-export type EdgeMode = 'road' | 'metro' | 'bus' | 'access';
+export type EdgeMode = 'road' | 'metro' | 'bus' | 'rail' | 'access';
 
 export interface GraphEdge {
   id: string;
@@ -266,7 +266,7 @@ export function assignTrafficFlows(
           });
         }
       }
-      if ((e.mode === 'metro' || e.mode === 'bus') && e.lineId) {
+      if ((e.mode === 'metro' || e.mode === 'bus' || e.mode === 'rail') && e.lineId) {
         usesTransit = true;
         usedLines.add(e.lineId);
       }

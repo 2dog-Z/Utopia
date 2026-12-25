@@ -13,6 +13,7 @@ import type {
   OverlayMode,
   PlayerCommand,
   QualityPreset,
+  RailSubMode,
   RenderSnapshot,
   RoadTier,
   SaveFileV1,
@@ -41,6 +42,7 @@ interface GameStoreState {
   pureView: boolean;
   activeTool: ToolMode;
   roadTier: RoadTier;
+  railSubMode: RailSubMode;
   landmarkKind: LandmarkKind;
   activeTransitLineId: string | null;
   transitPanelOpen: boolean;
@@ -73,6 +75,7 @@ interface GameStoreState {
   togglePureView: () => void;
   setActiveTool: (tool: ToolMode) => void;
   setRoadTier: (tier: RoadTier) => void;
+  setRailSubMode: (mode: RailSubMode) => void;
   setLandmarkKind: (kind: LandmarkKind) => void;
   setActiveTransitLineId: (lineId: string | null) => void;
   setTransitPanelOpen: (open: boolean) => void;
@@ -113,6 +116,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   pureView: false,
   activeTool: 'select',
   roadTier: 'arterial',
+  railSubMode: 'track',
   landmarkKind: 'university',
   activeTransitLineId: null,
   transitPanelOpen: false,
@@ -210,6 +214,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   setRoadTier: (roadTier) => set({ roadTier }),
+  setRailSubMode: (railSubMode) => set({ railSubMode }),
   setLandmarkKind: (landmarkKind) => set({ landmarkKind }),
   setActiveTransitLineId: (activeTransitLineId) => set({ activeTransitLineId }),
   setTransitPanelOpen: (transitPanelOpen) => set({ transitPanelOpen }),

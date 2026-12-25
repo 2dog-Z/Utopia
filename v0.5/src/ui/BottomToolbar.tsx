@@ -9,17 +9,19 @@ import {
   Play,
   Route,
   TrainFront,
+  TrainTrack,
   Undo2,
 } from 'lucide-react';
 import { ATMOSPHERE_CONFIGS } from '../config/balance';
 import { useGameStore } from '../store/useGameStore';
-import type { LandmarkKind, RoadTier, SimSpeed, ToolMode } from '../types/world';
+import type { LandmarkKind, RailSubMode, RoadTier, SimSpeed, ToolMode } from '../types/world';
 
 const TOOLS: Array<{ id: ToolMode; label: string; icon: typeof MousePointer2 }> = [
   { id: 'select', label: '观察', icon: MousePointer2 },
   { id: 'road', label: '修路', icon: Route },
   { id: 'district', label: '划片区', icon: Layers },
   { id: 'landmark', label: '公建', icon: Landmark },
+  { id: 'rail', label: '铁路', icon: TrainTrack },
   { id: 'metro', label: '地铁', icon: TrainFront },
   { id: 'bus', label: '公交', icon: Bus },
   { id: 'demolish', label: '拆改', icon: Eraser },
@@ -44,6 +46,8 @@ export function BottomToolbar() {
   const setActiveTool = useGameStore((s) => s.setActiveTool);
   const roadTier = useGameStore((s) => s.roadTier);
   const setRoadTier = useGameStore((s) => s.setRoadTier);
+  const railSubMode = useGameStore((s) => s.railSubMode);
+  const setRailSubMode = useGameStore((s) => s.setRailSubMode);
   const landmarkKind = useGameStore((s) => s.landmarkKind);
   const setLandmarkKind = useGameStore((s) => s.setLandmarkKind);
   const speed = useGameStore((s) => s.speed);
@@ -89,6 +93,40 @@ export function BottomToolbar() {
             className={`mb-2 whitespace-nowrap rounded-full border px-3.5 py-1 text-[11px] shadow-sm backdrop-blur-md ${glass}`}
           >
             左键拖拽框选地面划定片区 · 重合时自动询问合并或贴边新建
+          </div>
+        )}
+
+        {activeTool === 'rail' && (
+          <div
+            className={`mb-2 flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-1 text-[11px] shadow-sm backdrop-blur-md ${glass}`}
+          >
+            <span className="px-1.5 opacity-60">
+              {railSubMode === 'track'
+                ? '铺设铁路（同修路三步直/曲线，连至地图边界自动接通外部国铁）：'
+                : railSubMode === 'passenger'
+                  ? '客运站（点击铁轨沿线放置，导入城际客流与市域快铁）：'
+                  : '货运站（点击工业区附近铁轨放置，分流对外重卡车流）：'}
+            </span>
+            {(
+              [
+                { id: 'track', label: '铺设铁轨' },
+                { id: 'passenger', label: '客运站' },
+                { id: 'freight', label: '货运站' },
+              ] as Array<{ id: RailSubMode; label: string }>
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setRailSubMode(m.id)}
+                className={`rounded-full px-2.5 py-0.5 font-medium transition ${
+                  railSubMode === m.id
+                    ? 'bg-slate-700 text-white'
+                    : 'opacity-70 hover:bg-black/5 hover:opacity-100'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
           </div>
         )}
 

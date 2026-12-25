@@ -20,6 +20,9 @@ import {
   type LandmarkKind,
   type PlayerCommand,
   type PocketParkItem,
+  type RailNodeItem,
+  type RailSegmentRenderItem,
+  type RailStationItem,
   type RenderSnapshot,
   type RoadNodeItem,
   type RoadSegmentRenderItem,
@@ -42,6 +45,7 @@ import {
   intersectCurves,
   projectPointToCurve,
   quadBezierLength,
+  sampleQuadBezier,
   splitQuadBezier,
   type Pt2,
 } from './curveMath';
@@ -78,6 +82,16 @@ interface InternalEdge {
   vcRatio: number;
   delayFactor: number;
   autoDistrictId?: string; // 标记由片区自动生长的社区支路
+}
+
+interface InternalRailEdge {
+  id: string;
+  name: string;
+  fromNodeId: string;
+  toNodeId: string;
+  controlPoint?: [number, number];
+  isBridge: boolean;
+  isTunnel: boolean;
 }
 
 interface InternalStation {
@@ -141,9 +155,25 @@ export class SimulationEngine {
   private avgCommuteMin = 16.5;
   private transitShare = 0;
 
-  private counters = { node: 1, edge: 1, district: 1, building: 1, event: 1, transitLine: 1, station: 1, landmark: 1, pocketPark: 1 };
+  private counters = {
+    node: 1,
+    edge: 1,
+    district: 1,
+    building: 1,
+    event: 1,
+    transitLine: 1,
+    station: 1,
+    landmark: 1,
+    pocketPark: 1,
+    railNode: 1,
+    railEdge: 1,
+    railStation: 1,
+  };
   private roadNodes: RoadNodeItem[] = [];
   private roadEdges: InternalEdge[] = [];
+  private railNodes: RailNodeItem[] = [];
+  private railEdges: InternalRailEdge[] = [];
+  private railStations: RailStationItem[] = [];
   private transitStations: InternalStation[] = [];
   private transitLines: InternalTransitLine[] = [];
   private districts: DistrictSnapshot[] = [];
@@ -377,7 +407,28 @@ export class SimulationEngine {
       }
       case 'DEMOLISH_AT': {
         this.pushUndoSnapshot();
-        this.demolishAt(cmd.x, cmd.z, cmd.stationId, cmd.landmarkId);
+        this.demolishAt(cmd.x, cmd.z, cmd.stationId, cmd.landmarkId, cmd.railStationId);
+        this.runFastStep();
+        this.runMediumStep();
+        break;
+      }
+      case 'BUILD_RAIL': {
+        this.pushUndoSnapshot();
+        this.buildRailSegment(cmd.from, cmd.to, cmd.controlPoint);
+        this.runFastStep();
+        this.runMediumStep();
+        break;
+      }
+      case 'PLACE_RAIL_STATION': {
+        this.pushUndoSnapshot();
+        this.placeRailStation(cmd.kind, cmd.x, cmd.z, cmd.name);
+        this.runFastStep();
+        this.runMediumStep();
+        break;
+      }
+      case 'DELETE_RAIL_STATION': {
+        this.pushUndoSnapshot();
+        this.deleteRailStation(cmd.stationId);
         this.runFastStep();
         this.runMediumStep();
         break;
@@ -407,6 +458,9 @@ export class SimulationEngine {
         } else if (cmd.kind === 'transitLine' && cmd.id) {
           const line = this.transitLines.find((item) => item.id === cmd.id);
           if (line) line.name = trimmed;
+        } else if (cmd.kind === 'railStation' && cmd.id) {
+          const st = this.railStations.find((item) => item.id === cmd.id);
+          if (st) st.name = trimmed;
         }
         break;
       }
@@ -485,9 +539,25 @@ export class SimulationEngine {
     this.treasury = 1200;
     this.monthlyNet = 18;
     this.transitShare = 0;
-    this.counters = { node: 1, edge: 1, district: 1, building: 1, event: 1, transitLine: 1, station: 1, landmark: 1, pocketPark: 1 };
+    this.counters = {
+      node: 1,
+      edge: 1,
+      district: 1,
+      building: 1,
+      event: 1,
+      transitLine: 1,
+      station: 1,
+      landmark: 1,
+      pocketPark: 1,
+      railNode: 1,
+      railEdge: 1,
+      railStation: 1,
+    };
     this.roadNodes = [];
     this.roadEdges = [];
+    this.railNodes = [];
+    this.railEdges = [];
+    this.railStations = [];
     this.transitStations = [];
     this.transitLines = [];
     this.districts = [];
@@ -566,6 +636,26 @@ export class SimulationEngine {
         }
       }
       if (bestNode) bestNode.isExternal = true;
+    }
+
+    // 同步外推所有外部国铁接驳口至新边界，保持城际客运与工业货运不断线
+    const oldExtRailNodes = this.railNodes.filter((n) => n.isExternal);
+    for (const extR of oldExtRailNodes) {
+      extR.isExternal = false;
+      const extendX = Math.abs(extR.x) >= Math.abs(extR.z);
+      const tx = extendX ? (extR.x >= 0 ? newHalf : -newHalf) : extR.x;
+      const tz = extendX ? extR.z : extR.z >= 0 ? newHalf : -newHalf;
+      this.buildRailSegment([extR.x, extR.z], [tx, tz]);
+      let bestRN: RailNodeItem | null = null;
+      let bestRD = 2.5;
+      for (const n of this.railNodes) {
+        const d = Math.hypot(n.x - tx, n.z - tz);
+        if (d < bestRD) {
+          bestRD = d;
+          bestRN = n;
+        }
+      }
+      if (bestRN) bestRN.isExternal = true;
     }
 
     this.runFastStep();
@@ -1751,7 +1841,23 @@ export class SimulationEngine {
     }
   }
 
-  private demolishAt(wx: number, wz: number, stationId?: string, landmarkId?: string): void {
+  private demolishAt(
+    wx: number,
+    wz: number,
+    stationId?: string,
+    landmarkId?: string,
+    railStationId?: string,
+  ): void {
+    // -2. 优先检测是否点中铁路客/货运站
+    const railStIdx = railStationId
+      ? this.railStations.findIndex((s) => s.id === railStationId)
+      : this.railStations.findIndex((s) => Math.hypot(s.x - wx, s.z - wz) < 2.4);
+    if (railStIdx >= 0) {
+      const [removed] = this.railStations.splice(railStIdx, 1);
+      this.pushEvent('warning', '车站拆除', `已拆除「${removed.name}」`);
+      return;
+    }
+
     // -1. 优先检测是否点中特色大学/大型公园地标
     const lmIdx = landmarkId
       ? this.landmarks.findIndex((l) => l.id === landmarkId)
@@ -1794,6 +1900,31 @@ export class SimulationEngine {
     if (closestEdge) {
       this.roadEdges = this.roadEdges.filter((e) => e.id !== closestEdge!.id);
       this.pushEvent('warning', '路网调整', `已拆除「${closestEdge.name}」路段，车流正重新分配`);
+      return;
+    }
+
+    // 1b. 检测是否拆除附近铁路轨段
+    let closestRail: InternalRailEdge | null = null;
+    let bestRailDist = 1.8;
+    for (const re of this.railEdges) {
+      const a = this.railNodes.find((n) => n.id === re.fromNodeId);
+      const b = this.railNodes.find((n) => n.id === re.toNodeId);
+      if (!a || !b) continue;
+      const d = projectPointToCurve(wx, wz, [a.x, a.z], re.controlPoint, [b.x, b.z], 14).dist;
+      if (d < bestRailDist) {
+        bestRailDist = d;
+        closestRail = re;
+      }
+    }
+    if (closestRail) {
+      this.railEdges = this.railEdges.filter((e) => e.id !== closestRail!.id);
+      const usedRailNodes = new Set<string>();
+      for (const e of this.railEdges) {
+        usedRailNodes.add(e.fromNodeId);
+        usedRailNodes.add(e.toNodeId);
+      }
+      this.railNodes = this.railNodes.filter((n) => usedRailNodes.has(n.id));
+      this.pushEvent('warning', '铁轨拆除', `已拆除「${closestRail.name}」`);
       return;
     }
 
@@ -2760,6 +2891,51 @@ export class SimulationEngine {
       }
     }
 
+    // 3. v0.5.2 市域客运铁路接入多模态通勤图（超高速度与大运力）
+    const passengerRailStations = this.railStations.filter((s) => s.kind === 'passenger');
+    if (passengerRailStations.length >= 2) {
+      for (let i = 0; i < passengerRailStations.length; i++) {
+        for (let j = i + 1; j < passengerRailStations.length; j++) {
+          const sa = passengerRailStations[i];
+          const sb = passengerRailStations[j];
+          if (!this.areRailPointsConnected([sa.x, sa.z], [sb.x, sb.z])) continue;
+          const dist = Math.max(2, Math.hypot(sa.x - sb.x, sa.z - sb.z));
+          transitEdges.push({
+            id: `rail_${sa.id}_${sb.id}`,
+            from: `rs:${sa.id}`,
+            to: `rs:${sb.id}`,
+            length: dist,
+            capacity: 4800,
+            baseTime: Math.max(0.5, dist / 4.6),
+            flow: 0,
+            vcRatio: 0,
+            delayFactor: 1,
+            mode: 'rail',
+            lineId: 'rail_network',
+          });
+        }
+      }
+      for (const rs of passengerRailStations) {
+        for (const rn of this.roadNodes) {
+          const d = Math.hypot(rn.x - rs.x, rn.z - rs.z);
+          if (d <= 11.0) {
+            transitEdges.push({
+              id: `racc_${rs.id}_${rn.id}`,
+              from: rn.id,
+              to: `rs:${rs.id}`,
+              length: d,
+              capacity: 9999,
+              baseTime: Math.max(0.5, (d / BALANCE.sim.walkSpeed) * 0.14 + 0.9),
+              flow: 0,
+              vcRatio: 0,
+              delayFactor: 1,
+              mode: 'access',
+            });
+          }
+        }
+      }
+    }
+
     // 3. 临近不同制式站点（如地铁口 ↔ 公交站）之间的换乘步行边
     for (let i = 0; i < this.transitStations.length; i++) {
       for (let j = i + 1; j < this.transitStations.length; j++) {
@@ -2878,10 +3054,54 @@ export class SimulationEngine {
     }
     if (activeExternalNodes.length >= 1) {
       const extAnchor = activeExternalNodes[0].id;
+      // v0.5.2 刷新铁路外部连通状态，统计各货运站对周边工业对外重卡的分流减负
+      const extRailNodes = this.computeRailExternalConnectedNodes();
+      for (const rs of this.railStations) {
+        rs.connectedToExternal = this.isPointOnRailNodeSet(rs.x, rs.z, extRailNodes);
+        rs.dailyFreightTons = 0;
+        rs.dailyPassengers = 0;
+        rs.servedDistrictCount = 0;
+      }
+      const activeFreightStations = this.railStations.filter(
+        (rs) => rs.kind === 'freight' && rs.connectedToExternal,
+      );
+      const activePassengerStations = this.railStations.filter((rs) => rs.kind === 'passenger');
+
       for (const d of this.districts) {
         const dNode = districtNode.get(d.id);
         if (!dNode || dNode === extAnchor) continue;
-        const extVol = (d.population * 0.08 + d.jobs * 0.06);
+        let extVol = d.population * 0.08 + d.jobs * 0.06;
+
+        // 工业/商贸片区若 18 格内有接通外部国铁的货运站，最多分流 65% 对外重卡车流上铁路专列
+        if (activeFreightStations.length > 0 && d.jobs > 0) {
+          let nearFreight: RailStationItem | null = null;
+          let bestDist = 18.5;
+          for (const fs of activeFreightStations) {
+            const dist = Math.hypot(fs.x - d.center[0], fs.z - d.center[1]);
+            if (dist < bestDist) {
+              bestDist = dist;
+              nearFreight = fs;
+            }
+          }
+          if (nearFreight) {
+            const indShare = Math.max(0.22, d.actualRatios.industrial + d.targetRatios.industrial * 0.5);
+            const divertRatio = Math.min(0.65, 0.28 + indShare * 0.45);
+            const diverted = extVol * divertRatio;
+            extVol = Math.max(1, extVol - diverted);
+            nearFreight.dailyFreightTons += Math.round(diverted * 14);
+            nearFreight.servedDistrictCount += 1;
+          }
+        }
+
+        // 客运站统计周边服务片区与城际/市域客流
+        for (const ps of activePassengerStations) {
+          if (Math.hypot(ps.x - d.center[0], ps.z - d.center[1]) <= 14) {
+            ps.servedDistrictCount += 1;
+            const factor = ps.connectedToExternal ? 0.22 : 0.1;
+            ps.dailyPassengers += Math.round((d.population * 0.6 + d.jobs * 0.4) * factor);
+          }
+        }
+
         if (extVol > 2) {
           odRequests.push({
             fromNodeId: dNode,
@@ -3910,6 +4130,9 @@ export class SimulationEngine {
       landmarks: this.landmarks.map((l) => ({ ...l })),
       pocketParks: this.pocketParks.map((p) => ({ ...p })),
       roads,
+      railNodes: this.railNodes.map((n) => ({ ...n })),
+      railSegments: this.buildRailRenderSegments(),
+      railStations: this.railStations.map((s) => ({ ...s })),
       transitLines,
       recentEvents: [...this.recentEvents],
     };
@@ -4269,6 +4492,55 @@ export class SimulationEngine {
       };
     }
 
+    if (kind === 'railStation') {
+      const rs = this.railStations.find((s) => s.id === id);
+      if (!rs) return null;
+      const isFreight = rs.kind === 'freight';
+      return {
+        kind: 'railStation',
+        id: rs.id,
+        title: rs.name,
+        subtitle: `${isFreight ? '铁路货运编组站' : '城际/市域铁路客运站'} · ${
+          rs.connectedToExternal ? '已接入外部国铁干线' : '尚未连接地图边界国铁'
+        }`,
+        metrics: isFreight
+          ? [
+              { label: '日货运吞吐', value: `${rs.dailyFreightTons.toLocaleString()} 吨`, trend: rs.dailyFreightTons > 0 ? 'up' : 'flat' },
+              { label: '服务工业区', value: `${rs.servedDistrictCount} 个` },
+              { label: '国铁干线', value: rs.connectedToExternal ? '已贯通' : '未连通' },
+            ]
+          : [
+              { label: '日均客流', value: `${rs.dailyPassengers.toLocaleString()} 人`, trend: rs.dailyPassengers > 0 ? 'up' : 'flat' },
+              { label: '辐射片区', value: `${rs.servedDistrictCount} 个` },
+              { label: '国铁干线', value: rs.connectedToExternal ? '已贯通' : '未连通' },
+            ],
+        factors: [
+          {
+            label: rs.connectedToExternal
+              ? isFreight
+                ? '已自动吸收周边 18 格内工业片区最高 65% 的对外重卡车流，显著缓解主干道拥堵'
+                : '已导入外部城际客流并接入多模态市域快铁网，持续拉动周边商办活力'
+              : '请将铁轨延伸至任意地图边界，即可自动接通外部国铁干线激活城际/货运能力',
+            impact: rs.connectedToExternal ? 'positive' : 'neutral',
+            strength: rs.connectedToExternal ? (isFreight ? '公路减负' : '城际枢纽') : '待连边界',
+          },
+          {
+            label: '铁轨沿线 5 格内存在轻微列车运行噪音，建议避开纯低密静谧豪宅区',
+            impact: 'neutral',
+            strength: '噪音权衡',
+          },
+        ],
+        railStationDetails: {
+          id: rs.id,
+          kind: rs.kind,
+          connectedToExternal: rs.connectedToExternal,
+          dailyPassengers: rs.dailyPassengers,
+          dailyFreightTons: rs.dailyFreightTons,
+          servedDistrictCount: rs.servedDistrictCount,
+        },
+      };
+    }
+
     return null;
   }
 
@@ -4290,6 +4562,17 @@ export class SimulationEngine {
         ...e,
         controlPoint: e.controlPoint ? ([...e.controlPoint] as [number, number]) : undefined,
       })),
+      railNodes: this.railNodes.map((n) => ({ ...n })),
+      railEdges: this.railEdges.map((e) => ({
+        id: e.id,
+        name: e.name,
+        fromNodeId: e.fromNodeId,
+        toNodeId: e.toNodeId,
+        controlPoint: e.controlPoint ? ([...e.controlPoint] as [number, number]) : undefined,
+        isBridge: e.isBridge,
+        isTunnel: e.isTunnel,
+      })),
+      railStations: this.railStations.map((s) => ({ ...s })),
       transitLines: this.transitLines.map((l) => ({
         id: l.id,
         name: l.name,
@@ -4335,12 +4618,21 @@ export class SimulationEngine {
       station: save.counters.station ?? 1,
       landmark: (save.counters as Record<string, number>).landmark ?? 1,
       pocketPark: (save.counters as Record<string, number>).pocketPark ?? 1,
+      railNode: (save.counters as Record<string, number>).railNode ?? 1,
+      railEdge: (save.counters as Record<string, number>).railEdge ?? 1,
+      railStation: (save.counters as Record<string, number>).railStation ?? 1,
     };
     this.roadNodes = save.roadNodes.map((n) => ({ ...n }));
     this.roadEdges = save.roadEdges.map((e) => ({
       ...e,
       controlPoint: e.controlPoint ? ([...e.controlPoint] as [number, number]) : undefined,
     }));
+    this.railNodes = (save.railNodes ?? []).map((n) => ({ ...n }));
+    this.railEdges = (save.railEdges ?? []).map((e) => ({
+      ...e,
+      controlPoint: e.controlPoint ? ([...e.controlPoint] as [number, number]) : undefined,
+    }));
+    this.railStations = (save.railStations ?? []).map((s) => ({ ...s }));
     this.transitStations = (save.transitStations ?? []).map((s) => ({ ...s }));
     this.transitLines = (save.transitLines ?? []).map((l) => ({
       ...l,
@@ -4402,5 +4694,333 @@ export class SimulationEngine {
     this.cityHistory = (save.cityHistory ?? []).map((h) => ({ ...h }));
     this.districtHistory.clear();
     if (clearUndo) this.undoStack = [];
+  }
+
+  // ==================== v0.5.2 铁路与外部国铁系统 ====================
+
+  private findOrCreateRailNode(x: number, z: number, snapRadius = 1.9): RailNodeItem {
+    let best: RailNodeItem | null = null;
+    let bestDist = snapRadius;
+    for (const n of this.railNodes) {
+      const d = Math.hypot(n.x - x, n.z - z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = n;
+      }
+    }
+    if (best) return best;
+
+    // 吸附已有铁轨中段垂足并无损分裂，形成平滑铁路道岔
+    let splitTarget: { edge: InternalRailEdge; t: number; point: [number, number] } | null = null;
+    let bestSegDist = 1.6;
+    for (const e of this.railEdges) {
+      const a = this.railNodes.find((n) => n.id === e.fromNodeId);
+      const b = this.railNodes.find((n) => n.id === e.toNodeId);
+      if (!a || !b) continue;
+      const proj = projectPointToCurve(x, z, [a.x, a.z], e.controlPoint, [b.x, b.z], 14);
+      if (proj.t > 0.08 && proj.t < 0.92 && proj.dist < bestSegDist) {
+        bestSegDist = proj.dist;
+        splitTarget = { edge: e, t: proj.t, point: proj.point };
+      }
+    }
+
+    const half = this.mapSize / 2;
+    const isNearEdge = (px: number, pz: number) =>
+      Math.abs(px) >= half - 3.6 || Math.abs(pz) >= half - 3.6;
+
+    if (splitTarget) {
+      const e = splitTarget.edge;
+      const a = this.railNodes.find((n) => n.id === e.fromNodeId)!;
+      const b = this.railNodes.find((n) => n.id === e.toNodeId)!;
+      const midNode: RailNodeItem = {
+        id: `rn_${this.counters.railNode++}`,
+        x: Number(splitTarget.point[0].toFixed(2)),
+        z: Number(splitTarget.point[1].toFixed(2)),
+        isExternal: isNearEdge(splitTarget.point[0], splitTarget.point[1]),
+      };
+      this.railNodes.push(midNode);
+      const { leftControl: cp1, rightControl: cp2 } = splitQuadBezier(
+        [a.x, a.z],
+        e.controlPoint,
+        [b.x, b.z],
+        splitTarget.t,
+      );
+      this.railEdges = this.railEdges.filter((item) => item.id !== e.id);
+      this.railEdges.push(
+        {
+          id: `re_${this.counters.railEdge++}`,
+          name: e.name,
+          fromNodeId: a.id,
+          toNodeId: midNode.id,
+          controlPoint: cp1,
+          isBridge: e.isBridge,
+          isTunnel: e.isTunnel,
+        },
+        {
+          id: `re_${this.counters.railEdge++}`,
+          name: e.name,
+          fromNodeId: midNode.id,
+          toNodeId: b.id,
+          controlPoint: cp2,
+          isBridge: e.isBridge,
+          isTunnel: e.isTunnel,
+        },
+      );
+      return midNode;
+    }
+
+    const node: RailNodeItem = {
+      id: `rn_${this.counters.railNode++}`,
+      x: Number(x.toFixed(2)),
+      z: Number(z.toFixed(2)),
+      isExternal: isNearEdge(x, z),
+    };
+    this.railNodes.push(node);
+    return node;
+  }
+
+  private buildRailSegment(
+    from: [number, number],
+    to: [number, number],
+    controlPoint?: [number, number],
+  ): void {
+    if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 1.5) return;
+    const nA = this.findOrCreateRailNode(from[0], from[1]);
+    const nB = this.findOrCreateRailNode(to[0], to[1]);
+    if (nA.id === nB.id) return;
+
+    const dup = this.railEdges.some(
+      (e) =>
+        (e.fromNodeId === nA.id && e.toNodeId === nB.id) ||
+        (e.fromNodeId === nB.id && e.toNodeId === nA.id),
+    );
+    if (dup) return;
+
+    const samples = sampleQuadBezier([nA.x, nA.z], controlPoint, [nB.x, nB.z], 16);
+    let crossesWater = false;
+    let crossesMountain = false;
+    for (const [wx, wz] of samples) {
+      const [gx, gz] = worldToGrid(wx, wz, this.mapSize);
+      if (gx < 0 || gx >= this.mapSize || gz < 0 || gz >= this.mapSize) continue;
+      const idx = gz * this.mapSize + gx;
+      if (this.terrain.water[idx] > 0) crossesWater = true;
+      if (this.terrain.elevation[idx] >= 0.72) crossesMountain = true;
+    }
+
+    const railIdx = this.counters.railEdge++;
+    const edge: InternalRailEdge = {
+      id: `re_${railIdx}`,
+      name: `城际铁路 ${railIdx} 号线`,
+      fromNodeId: nA.id,
+      toNodeId: nB.id,
+      controlPoint,
+      isBridge: crossesWater,
+      isTunnel: crossesMountain,
+    };
+    this.railEdges.push(edge);
+
+    if (nA.isExternal || nB.isExternal) {
+      this.pushEvent('positive', '国铁接轨', `「${edge.name}」已接入外部国铁干线，客货运站可直通城外`, {
+        x: (nA.x + nB.x) / 2,
+        z: (nA.z + nB.z) / 2,
+      });
+    }
+  }
+
+  private placeRailStation(
+    kind: 'passenger' | 'freight',
+    x: number,
+    z: number,
+    customName?: string,
+  ): void {
+    // 自动吸附至附近 4.8 格内铁轨（并沿铁轨切线方向自动对齐站房朝向）
+    let bestSnap: { x: number; z: number; rot: number; dist: number } | null = null;
+    for (const e of this.railEdges) {
+      const a = this.railNodes.find((n) => n.id === e.fromNodeId);
+      const b = this.railNodes.find((n) => n.id === e.toNodeId);
+      if (!a || !b) continue;
+      const proj = projectPointToCurve(x, z, [a.x, a.z], e.controlPoint, [b.x, b.z], 18);
+      if (proj.dist < 4.8 && (!bestSnap || proj.dist < bestSnap.dist)) {
+        const t1 = Math.max(0, proj.t - 0.04);
+        const t2 = Math.min(1, proj.t + 0.04);
+        const p1 = evalQuadBezier([a.x, a.z], e.controlPoint, [b.x, b.z], t1);
+        const p2 = evalQuadBezier([a.x, a.z], e.controlPoint, [b.x, b.z], t2);
+        const rot = Math.atan2(p2[0] - p1[0], p2[1] - p1[1]);
+        bestSnap = { x: proj.point[0], z: proj.point[1], rot, dist: proj.dist };
+      }
+    }
+
+    if (!bestSnap) {
+      this.pushEvent('warning', '设站受限', '铁路客运/货运站必须贴靠在已铺设的铁轨沿线');
+      return;
+    }
+
+    const [gx, gz] = worldToGrid(bestSnap.x, bestSnap.z, this.mapSize);
+    if (gx < 0 || gx >= this.mapSize || gz < 0 || gz >= this.mapSize) return;
+    const idx = gz * this.mapSize + gx;
+    if (this.terrain.water[idx] > 0) {
+      this.pushEvent('warning', '设站受限', '铁路车站无法建在水面上，请在陆地铁轨段放置');
+      return;
+    }
+    if (this.railStations.some((s) => Math.hypot(s.x - bestSnap!.x, s.z - bestSnap!.z) < 4.0)) {
+      this.pushEvent('warning', '设站受限', '此处距离其他铁路车站过近');
+      return;
+    }
+
+    const idNum = this.counters.railStation++;
+    const defaultName =
+      kind === 'freight'
+        ? `乌托邦货运编组站 ${idNum} 号`
+        : `乌托邦铁路客运站 ${idNum} 号`;
+    const extRailNodes = this.computeRailExternalConnectedNodes();
+    const st: RailStationItem = {
+      id: `rs_${idNum}`,
+      name: customName ?? defaultName,
+      kind,
+      x: Number(bestSnap.x.toFixed(2)),
+      z: Number(bestSnap.z.toFixed(2)),
+      baseY: this.terrain.elevation[idx],
+      rotation: bestSnap.rot,
+      connectedToExternal: this.isPointOnRailNodeSet(bestSnap.x, bestSnap.z, extRailNodes),
+      dailyPassengers: 0,
+      dailyFreightTons: 0,
+      servedDistrictCount: 0,
+    };
+    this.railStations.push(st);
+    // 清理站房占地冲突的普通建筑
+    this.buildings = this.buildings.filter((b) => Math.hypot(b.x - st.x, b.z - st.z) >= 2.2);
+    this.pushEvent(
+      'positive',
+      kind === 'freight' ? '货运站落成' : '客运站落成',
+      `「${st.name}」已落成${st.connectedToExternal ? '并接入外部国铁干线' : '（将铁轨连至地图边界即可接通外部国铁）'}`,
+      { x: st.x, z: st.z, inspectKind: 'railStation', inspectId: st.id },
+    );
+  }
+
+  private deleteRailStation(stationId: string): void {
+    const idx = this.railStations.findIndex((s) => s.id === stationId);
+    if (idx < 0) return;
+    const [removed] = this.railStations.splice(idx, 1);
+    this.pushEvent('warning', '车站拆除', `已拆除「${removed.name}」`);
+  }
+
+  private computeRailExternalConnectedNodes(): Set<string> {
+    const visited = new Set<string>();
+    const queue: string[] = [];
+    for (const n of this.railNodes) {
+      if (n.isExternal) {
+        visited.add(n.id);
+        queue.push(n.id);
+      }
+    }
+    const adj = new Map<string, string[]>();
+    for (const e of this.railEdges) {
+      if (!adj.has(e.fromNodeId)) adj.set(e.fromNodeId, []);
+      if (!adj.has(e.toNodeId)) adj.set(e.toNodeId, []);
+      adj.get(e.fromNodeId)!.push(e.toNodeId);
+      adj.get(e.toNodeId)!.push(e.fromNodeId);
+    }
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const nxt of adj.get(cur) ?? []) {
+        if (!visited.has(nxt)) {
+          visited.add(nxt);
+          queue.push(nxt);
+        }
+      }
+    }
+    return visited;
+  }
+
+  private findNearestRailEdge(x: number, z: number): InternalRailEdge | null {
+    let best: InternalRailEdge | null = null;
+    let bestD = 5.2;
+    for (const e of this.railEdges) {
+      const a = this.railNodes.find((n) => n.id === e.fromNodeId);
+      const b = this.railNodes.find((n) => n.id === e.toNodeId);
+      if (!a || !b) continue;
+      const d = projectPointToCurve(x, z, [a.x, a.z], e.controlPoint, [b.x, b.z], 12).dist;
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  private isPointOnRailNodeSet(x: number, z: number, nodeSet: Set<string>): boolean {
+    if (nodeSet.size === 0) return false;
+    const e = this.findNearestRailEdge(x, z);
+    if (!e) return false;
+    return nodeSet.has(e.fromNodeId) || nodeSet.has(e.toNodeId);
+  }
+
+  private areRailPointsConnected(pA: [number, number], pB: [number, number]): boolean {
+    const eA = this.findNearestRailEdge(pA[0], pA[1]);
+    const eB = this.findNearestRailEdge(pB[0], pB[1]);
+    if (!eA || !eB) return false;
+    if (eA.id === eB.id) return true;
+    const adj = new Map<string, string[]>();
+    for (const e of this.railEdges) {
+      if (!adj.has(e.fromNodeId)) adj.set(e.fromNodeId, []);
+      if (!adj.has(e.toNodeId)) adj.set(e.toNodeId, []);
+      adj.get(e.fromNodeId)!.push(e.toNodeId);
+      adj.get(e.toNodeId)!.push(e.fromNodeId);
+    }
+    const visited = new Set<string>([eA.fromNodeId, eA.toNodeId]);
+    const queue = [eA.fromNodeId, eA.toNodeId];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      if (cur === eB.fromNodeId || cur === eB.toNodeId) return true;
+      for (const nxt of adj.get(cur) ?? []) {
+        if (!visited.has(nxt)) {
+          visited.add(nxt);
+          queue.push(nxt);
+        }
+      }
+    }
+    return false;
+  }
+
+  private buildRailRenderSegments(): RailSegmentRenderItem[] {
+    const nodeMap = new Map(this.railNodes.map((n) => [n.id, n]));
+    const extNodes = this.computeRailExternalConnectedNodes();
+    const hasActiveStations = this.railStations.length > 0;
+    const out: RailSegmentRenderItem[] = [];
+
+    for (const e of this.railEdges) {
+      const a = nodeMap.get(e.fromNodeId);
+      const b = nodeMap.get(e.toNodeId);
+      if (!a || !b) continue;
+      const samples = sampleQuadBezier([a.x, a.z], e.controlPoint, [b.x, b.z], e.controlPoint ? 18 : 10);
+      const pts: Array<[number, number, number]> = samples.map(([wx, wz], idx) => {
+        const [gx, gz] = worldToGrid(wx, wz, this.mapSize);
+        let y = 0.08;
+        if (gx >= 0 && gx < this.mapSize && gz >= 0 && gz < this.mapSize) {
+          const ci = gz * this.mapSize + gx;
+          if (this.terrain.water[ci] > 0) {
+            const t = idx / Math.max(1, samples.length - 1);
+            y = 0.72 + Math.sin(t * Math.PI) * 0.25;
+          } else if (e.isTunnel && this.terrain.elevation[ci] >= 0.72) {
+            y = 0.22;
+          } else {
+            y = this.terrain.elevation[ci] + 0.08;
+          }
+        }
+        return [wx, y, wz];
+      });
+      const connectedToExternal = extNodes.has(a.id) || extNodes.has(b.id);
+      out.push({
+        id: e.id,
+        name: e.name,
+        points: pts,
+        controlPoint: e.controlPoint,
+        isBridge: e.isBridge,
+        isTunnel: e.isTunnel,
+        connectedToExternal,
+        trafficLoad: connectedToExternal ? (hasActiveStations ? 0.75 : 0.35) : hasActiveStations ? 0.35 : 0,
+      });
+    }
+    return out;
   }
 }

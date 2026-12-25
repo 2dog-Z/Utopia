@@ -9,6 +9,7 @@ import type {
   LandmarkKind,
   OverlayMode,
   QualityPreset,
+  RailSubMode,
   RenderSnapshot,
   SimSpeed,
   ToolMode,
@@ -16,6 +17,7 @@ import type {
 } from '../types/world';
 import { BuildingLayer } from './BuildingLayer';
 import { CameraRig } from './CameraRig';
+import { RailLayer } from './RailLayer';
 import { RoadTransitLayer } from './RoadTransitLayer';
 import { TerrainLayer } from './TerrainLayer';
 
@@ -36,6 +38,8 @@ export class SceneRenderer {
   private terrainLayer: TerrainLayer;
   private buildingLayer: BuildingLayer;
   private roadTransitLayer: RoadTransitLayer;
+  private railLayer: RailLayer;
+  private railSubMode: RailSubMode = 'track';
 
   private raycaster = new THREE.Raycaster();
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -132,8 +136,16 @@ export class SceneRenderer {
   private onPickCallback?: (kind: InspectorData['kind'], id: string) => void;
   private onPickEmptyCallback?: () => void;
   private onBuildRoadCallback?: (from: [number, number], to: [number, number], controlPoint?: [number, number]) => void;
+  private onBuildRailCallback?: (from: [number, number], to: [number, number], controlPoint?: [number, number]) => void;
+  private onPlaceRailStationCallback?: (kind: 'passenger' | 'freight', x: number, z: number) => void;
   private onBrushDistrictCallback?: (cells: number[]) => void;
-  private onDemolishCallback?: (x: number, z: number, stationId?: string, landmarkId?: string) => void;
+  private onDemolishCallback?: (
+    x: number,
+    z: number,
+    stationId?: string,
+    landmarkId?: string,
+    railStationId?: string,
+  ) => void;
   private onTransformDistrictCallback?: (districtId: string) => void;
   private onCommitTransformCallback?: () => void;
   private onConnectTransitCallback?: (mode: 'metro' | 'bus', from: [number, number], to: [number, number]) => void;
@@ -198,9 +210,11 @@ export class SceneRenderer {
     this.terrainLayer = new TerrainLayer();
     this.buildingLayer = new BuildingLayer();
     this.roadTransitLayer = new RoadTransitLayer();
+    this.railLayer = new RailLayer();
 
     this.scene.add(this.terrainLayer.group);
     this.scene.add(this.roadTransitLayer.group);
+    this.scene.add(this.railLayer.group);
     this.scene.add(this.buildingLayer.group);
 
     // 初始化实时虚影预览（三点直/曲线一体修路端点标记 + 实时曲线虚影 + 划区框 + 步行等时圈）
@@ -536,8 +550,16 @@ export class SceneRenderer {
     onPick: (kind: InspectorData['kind'], id: string) => void;
     onPickEmpty: () => void;
     onBuildRoad: (from: [number, number], to: [number, number], controlPoint?: [number, number]) => void;
+    onBuildRail: (from: [number, number], to: [number, number], controlPoint?: [number, number]) => void;
+    onPlaceRailStation: (kind: 'passenger' | 'freight', x: number, z: number) => void;
     onBrushDistrict: (cells: number[]) => void;
-    onDemolish: (x: number, z: number, stationId?: string, landmarkId?: string) => void;
+    onDemolish: (
+      x: number,
+      z: number,
+      stationId?: string,
+      landmarkId?: string,
+      railStationId?: string,
+    ) => void;
     onTransformDistrict: (districtId: string) => void;
     onCommitTransform: () => void;
     onConnectTransit: (mode: 'metro' | 'bus', from: [number, number], to: [number, number]) => void;
@@ -553,6 +575,8 @@ export class SceneRenderer {
     this.onPickCallback = cbs.onPick;
     this.onPickEmptyCallback = cbs.onPickEmpty;
     this.onBuildRoadCallback = cbs.onBuildRoad;
+    this.onBuildRailCallback = cbs.onBuildRail;
+    this.onPlaceRailStationCallback = cbs.onPlaceRailStation;
     this.onBrushDistrictCallback = cbs.onBrushDistrict;
     this.onDemolishCallback = cbs.onDemolish;
     this.onTransformDistrictCallback = cbs.onTransformDistrict;
@@ -560,6 +584,22 @@ export class SceneRenderer {
     this.onConnectTransitCallback = cbs.onConnectTransit;
     this.onPlaceLandmarkCallback = cbs.onPlaceLandmark;
     this.onMoveEntityCallback = cbs.onMoveEntity;
+  }
+
+  private isLinearBuildMode(): boolean {
+    return this.activeTool === 'road' || (this.activeTool === 'rail' && this.railSubMode === 'track');
+  }
+
+  public setRailSubMode(mode: RailSubMode): void {
+    this.railSubMode = mode;
+    this.cancelRoadDraft();
+    this.cameraRig.setLeftDragLocked(
+      this.isLinearBuildMode() ||
+        this.activeTool === 'district' ||
+        this.activeTool === 'metro' ||
+        this.activeTool === 'bus' ||
+        this.transformDistrictId !== null,
+    );
   }
 
   public setLandmarkKind(kind: LandmarkKind): void {
@@ -664,7 +704,7 @@ export class SceneRenderer {
         this.landmarkPreviewGroup.visible = false;
       }
       this.cameraRig.setLeftDragLocked(
-        this.activeTool === 'road' ||
+        this.isLinearBuildMode() ||
           this.activeTool === 'district' ||
           this.activeTool === 'metro' ||
           this.activeTool === 'bus' ||
@@ -770,9 +810,9 @@ export class SceneRenderer {
     this.busSnapMarker.visible = false;
     this.landmarkPreviewGroup.visible = false;
     this.lastIsoCellKey = '';
-    // 修路、地铁/公交拉线、划片区与 8 手柄调整锁定左键拖拽，避免拉线时误平移视口
+    // 修路、铺设铁轨、地铁/公交拉线、划片区与 8 手柄调整锁定左键拖拽，避免拉线时误平移视口
     this.cameraRig.setLeftDragLocked(
-      tool === 'road' ||
+      this.isLinearBuildMode() ||
         tool === 'district' ||
         tool === 'metro' ||
         tool === 'bus' ||
@@ -788,7 +828,7 @@ export class SceneRenderer {
       this.transformBounds = null;
       this.transformInitialBounds = null;
       this.cameraRig.setLeftDragLocked(
-        this.activeTool === 'road' ||
+        this.isLinearBuildMode() ||
           this.activeTool === 'district' ||
           this.activeTool === 'metro' ||
           this.activeTool === 'bus',
@@ -898,6 +938,7 @@ export class SceneRenderer {
     this.terrainLayer.syncLandmarks(snapshot.landmarks);
     this.buildingLayer.syncBuildings(snapshot.buildings);
     this.roadTransitLayer.sync(snapshot.roads, snapshot.transitLines, snapshot.roadNodes, snapshot.terrain);
+    this.railLayer.sync(snapshot.railSegments, snapshot.railStations);
     this.syncEntityGizmoTransform();
   }
 
@@ -914,6 +955,7 @@ export class SceneRenderer {
     this.terrainLayer.setUndergroundMode(surfaceFaded);
     this.buildingLayer.setUndergroundMode(surfaceFaded);
     this.roadTransitLayer.setUndergroundMode(underground);
+    this.railLayer.setSurfaceFaded(surfaceFaded);
   }
 
   public setBusViewMode(busView: boolean): void {
@@ -922,6 +964,7 @@ export class SceneRenderer {
     this.terrainLayer.setUndergroundMode(surfaceFaded);
     this.buildingLayer.setUndergroundMode(surfaceFaded);
     this.roadTransitLayer.setBusFocusMode(busView);
+    this.railLayer.setSurfaceFaded(surfaceFaded);
   }
 
   public setSimSpeed(speed: SimSpeed): void {
@@ -1013,9 +1056,41 @@ export class SceneRenderer {
     return best;
   }
 
-  /** 智能吸附已有路口/道路中段或 0°/45°/90° 角度 */
+  /** 吸附已有铁路节点或既有铁轨中段垂足 */
+  private snapToRailNetwork(raw: [number, number]): [number, number] | null {
+    if (!this.latestSnapshot) return null;
+    let best: [number, number] | null = null;
+    let bestDist = 2.2;
+
+    for (const n of this.latestSnapshot.railNodes) {
+      const d = Math.hypot(n.x - raw[0], n.z - raw[1]);
+      if (d < bestDist) {
+        bestDist = d;
+        best = [n.x, n.z];
+      }
+    }
+    if (best) return best;
+
+    for (const seg of this.latestSnapshot.railSegments) {
+      if (seg.points.length < 2) continue;
+      const a = seg.points[0];
+      const b = seg.points[seg.points.length - 1];
+      const proj = projectPointToCurve(raw[0], raw[1], [a[0], a[2]], seg.controlPoint, [b[0], b[2]], 14);
+      if (proj.t > 0.05 && proj.t < 0.95 && proj.dist < bestDist) {
+        bestDist = proj.dist;
+        best = proj.point;
+      }
+    }
+    return best;
+  }
+
+  private snapLinearNetwork(raw: [number, number]): [number, number] | null {
+    return this.activeTool === 'rail' ? this.snapToRailNetwork(raw) : this.snapToRoadNetwork(raw);
+  }
+
+  /** 智能吸附已有路口/道路中段（或铁路网络）或 0°/45°/90° 角度 */
   private snapRoadEnd(start: [number, number], raw: [number, number]): [number, number] {
-    const snappedNet = this.snapToRoadNetwork(raw);
+    const snappedNet = this.snapLinearNetwork(raw);
     if (snappedNet) return snappedNet;
 
     const dx = raw[0] - start[0];
@@ -1025,8 +1100,7 @@ export class SceneRenderer {
     const angle = Math.atan2(dz, dx);
     const snapped = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
     const cand: [number, number] = [start[0] + Math.cos(snapped) * len, start[1] + Math.sin(snapped) * len];
-    // 角度吸附后的末端如果刚好靠近另一条道路，再次自动吸上
-    return this.snapToRoadNetwork(cand) ?? cand;
+    return this.snapLinearNetwork(cand) ?? cand;
   }
 
   private onToolPointerDown = (e: PointerEvent) => {
@@ -1146,11 +1220,11 @@ export class SceneRenderer {
       return;
     }
 
-    if (this.activeTool === 'road') {
+    if (this.isLinearBuildMode()) {
       const hit = this.getGroundHit(e.clientX, e.clientY);
       if (!hit) return;
       this.roadDragDownScreen = { x: e.clientX, y: e.clientY };
-      this.roadDragOrigin = this.roadStep === 0 ? (this.snapToRoadNetwork(hit) ?? hit) : null;
+      this.roadDragOrigin = this.roadStep === 0 ? (this.snapLinearNetwork(hit) ?? hit) : null;
       this.roadDragging = false;
       return;
     }
@@ -1339,8 +1413,8 @@ export class SceneRenderer {
       return;
     }
 
-    // 1. 三点直/曲线一体修路实时预览（支持长按拖动起点→拐点，也支持分步点选）
-    if (this.activeTool === 'road') {
+    // 1. 三点直/曲线一体修路 & 铺设铁轨实时预览（支持长按拖动起点→拐点，也支持分步点选）
+    if (this.isLinearBuildMode()) {
       if (this.roadStep === 0 && this.roadDragOrigin && this.roadDragDownScreen) {
         const dragPx = Math.hypot(
           e.clientX - this.roadDragDownScreen.x,
@@ -1372,7 +1446,7 @@ export class SceneRenderer {
         if (nearCtrl) {
           this.renderRoadPreview(this.roadP0, undefined, this.roadP1, false);
         } else {
-          const end = this.snapToRoadNetwork(hit) ?? hit;
+          const end = this.snapLinearNetwork(hit) ?? hit;
           this.renderRoadPreview(this.roadP0, this.roadP1, end, true);
         }
       }
@@ -1512,8 +1586,8 @@ export class SceneRenderer {
       return;
     }
 
-    // 修路模式统一收口（同时支持长按拖动起点→拐点 + 短按 1/2/3 步点选，不再依赖 CameraRig.onClick）
-    if (this.activeTool === 'road' && this.roadDragDownScreen && e.button === 0) {
+    // 修路 & 铺设铁轨模式统一收口（同时支持长按拖动起点→拐点 + 短按 1/2/3 步点选，不再依赖 CameraRig.onClick）
+    if (this.isLinearBuildMode() && this.roadDragDownScreen && e.button === 0) {
       const wasDragging = this.roadDragging;
       const dragOrigin = this.roadDragOrigin;
       const dragPx = Math.hypot(
@@ -1547,8 +1621,15 @@ export class SceneRenderer {
 
       // 情况 B：短按点击（< 7px）→ 依次执行 第1点起点 → 第2点拐点 → 第3点成直线/曲线
       if (dragPx < 7) {
+        const emitLinear = (p0: [number, number], p2: [number, number], ctrl?: [number, number]) => {
+          if (this.activeTool === 'rail') {
+            this.onBuildRailCallback?.(p0, p2, ctrl);
+          } else {
+            this.onBuildRoadCallback?.(p0, p2, ctrl);
+          }
+        };
         if (this.roadStep === 0) {
-          this.roadP0 = this.snapToRoadNetwork(hit) ?? hit;
+          this.roadP0 = this.snapLinearNetwork(hit) ?? hit;
           this.roadStep = 1;
           this.roadStartMarker.position.set(this.roadP0[0], 0.3, this.roadP0[1]);
           this.roadStartMarker.visible = true;
@@ -1567,11 +1648,11 @@ export class SceneRenderer {
         } else if (this.roadStep === 2 && this.roadP0 && this.roadP1) {
           const nearCtrl = Math.hypot(hit[0] - this.roadP1[0], hit[1] - this.roadP1[1]) < 0.95;
           if (nearCtrl) {
-            this.onBuildRoadCallback?.(this.roadP0, this.roadP1, undefined);
+            emitLinear(this.roadP0, this.roadP1, undefined);
           } else {
-            const p2 = this.snapToRoadNetwork(hit) ?? hit;
+            const p2 = this.snapLinearNetwork(hit) ?? hit;
             if (Math.hypot(p2[0] - this.roadP0[0], p2[1] - this.roadP0[1]) >= 1.2) {
-              this.onBuildRoadCallback?.(this.roadP0, p2, this.roadP1);
+              emitLinear(this.roadP0, p2, this.roadP1);
             }
           }
           this.cancelRoadDraft();
@@ -1665,7 +1746,7 @@ export class SceneRenderer {
       this.cancelEntityDrag();
       return;
     }
-    if (this.activeTool === 'road' && (this.roadStep > 0 || this.roadDragging)) {
+    if (this.isLinearBuildMode() && (this.roadStep > 0 || this.roadDragging)) {
       e.preventDefault();
       this.cancelRoadDraft();
     } else if (
@@ -1689,6 +1770,7 @@ export class SceneRenderer {
     if (!this.onPickCallback) return;
     this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.cameraRig.camera);
     const targets = [
+      ...this.railLayer.group.children,
       ...this.roadTransitLayer.group.children,
       ...this.buildingLayer.group.children,
       ...this.terrainLayer.group.children,
@@ -1713,9 +1795,17 @@ export class SceneRenderer {
       return;
     }
     if (this.transformDistrictId) return;
-    // 修路与地铁/公交拉线的点选与拖拽已统一在 onToolPointerUp 中处理，此处直接跳过避免重复
-    if (this.activeTool === 'road' || this.activeTool === 'metro' || this.activeTool === 'bus') return;
+    // 修路、铺设铁轨与地铁/公交拉线的点选与拖拽已统一在 onToolPointerUp 中处理，此处直接跳过避免重复
+    if (this.isLinearBuildMode() || this.activeTool === 'metro' || this.activeTool === 'bus') return;
     this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.cameraRig.camera);
+
+    if (this.activeTool === 'rail' && (this.railSubMode === 'passenger' || this.railSubMode === 'freight')) {
+      const out = new THREE.Vector3();
+      if (this.raycaster.ray.intersectPlane(this.groundPlane, out)) {
+        this.onPlaceRailStationCallback?.(this.railSubMode, out.x, out.z);
+      }
+      return;
+    }
 
     if (this.activeTool === 'landmark') {
       const out = new THREE.Vector3();
@@ -1726,8 +1816,9 @@ export class SceneRenderer {
     }
 
     if (this.activeTool === 'demolish') {
-      // 拆改模式下：点地标/站点仅单独拆除；点道路/建筑执行拆除；点片区底板直接进入 8 手柄调整
+      // 拆改模式下：点地标/轨交站/铁路站仅单独拆除；点道路/铁轨/建筑执行拆除；点片区底板直接进入 8 手柄调整
       const targets = [
+        ...this.railLayer.group.children,
         ...this.roadTransitLayer.group.children,
         ...this.buildingLayer.group.children,
         ...this.terrainLayer.group.children,
@@ -1735,9 +1826,15 @@ export class SceneRenderer {
       const hits = this.raycaster.intersectObjects(targets, true);
       for (const hit of hits) {
         const { pickKind, pickId } = hit.object.userData as {
-          pickKind?: InspectorData['kind'] | 'transitLine';
+          pickKind?: InspectorData['kind'] | 'transitLine' | 'rail';
           pickId?: string;
         };
+        if (pickKind === 'railStation' && pickId) {
+          const wp = new THREE.Vector3();
+          hit.object.getWorldPosition(wp);
+          this.onDemolishCallback?.(wp.x, wp.z, undefined, undefined, pickId);
+          return;
+        }
         if (pickKind === 'landmark' && pickId) {
           const wp = new THREE.Vector3();
           hit.object.getWorldPosition(wp);
@@ -1752,7 +1849,7 @@ export class SceneRenderer {
           this.onTransformDistrictCallback?.(pickId);
           return;
         }
-        if (pickKind === 'road' || pickKind === 'building') {
+        if (pickKind === 'road' || pickKind === 'building' || pickKind === 'rail') {
           break;
         }
       }
@@ -1823,6 +1920,7 @@ export class SceneRenderer {
     this.buildingLayer.setAtmosphereFactor(nightFactor, emissive);
     this.terrainLayer.setAtmosphereFactor(nightFactor);
     this.roadTransitLayer.setAtmosphereFactor(nightFactor);
+    this.railLayer.setAtmosphereFactor(nightFactor);
 
     if (this.autoDayNight) {
       const nearestPreset = order[Math.round(scaled) % 4];
@@ -1864,6 +1962,7 @@ export class SceneRenderer {
     this.cameraRig.update(dt);
     this.buildingLayer.update(dt, this.cameraRig.getExtrudeFactor());
     this.roadTransitLayer.update(dt, this.simSpeed);
+    this.railLayer.update(dt, this.simSpeed);
     this.renderer.render(this.scene, this.cameraRig.camera);
   };
 

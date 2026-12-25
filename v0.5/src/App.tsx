@@ -24,6 +24,7 @@ export function App() {
   const quality = useGameStore((s) => s.quality);
   const speed = useGameStore((s) => s.speed);
   const activeTool = useGameStore((s) => s.activeTool);
+  const railSubMode = useGameStore((s) => s.railSubMode);
   const landmarkKind = useGameStore((s) => s.landmarkKind);
   const inspector = useGameStore((s) => s.inspector);
   const transitPanelOpen = useGameStore((s) => s.transitPanelOpen);
@@ -60,11 +61,17 @@ export function App() {
         const tier = useGameStore.getState().roadTier;
         dispatchCommand({ type: 'BUILD_ROAD', from, to, controlPoint, tier });
       },
+      onBuildRail: (from, to, controlPoint) => {
+        dispatchCommand({ type: 'BUILD_RAIL', from, to, controlPoint });
+      },
+      onPlaceRailStation: (kind, x, z) => {
+        dispatchCommand({ type: 'PLACE_RAIL_STATION', kind, x, z });
+      },
       onBrushDistrict: (cells) => {
         void submitBrushedDistrict(cells);
       },
-      onDemolish: (x, z, stationId, landmarkId) => {
-        dispatchCommand({ type: 'DEMOLISH_AT', x, z, stationId, landmarkId });
+      onDemolish: (x, z, stationId, landmarkId, railStationId) => {
+        dispatchCommand({ type: 'DEMOLISH_AT', x, z, stationId, landmarkId, railStationId });
       },
       onTransformDistrict: (districtId) => {
         useGameStore.getState().startDistrictTransform(districtId);
@@ -149,6 +156,10 @@ export function App() {
   }, [activeTool]);
 
   useEffect(() => {
+    rendererRef.current?.setRailSubMode(railSubMode);
+  }, [railSubMode]);
+
+  useEffect(() => {
     rendererRef.current?.setLandmarkKind(landmarkKind);
   }, [landmarkKind]);
 
@@ -218,6 +229,7 @@ export function App() {
 
   const cursorClass =
     activeTool === 'road' ||
+    activeTool === 'rail' ||
     activeTool === 'district' ||
     activeTool === 'landmark' ||
     activeTool === 'metro' ||

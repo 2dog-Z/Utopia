@@ -95,7 +95,7 @@ export function InspectorCard() {
                     if (next) {
                       dispatchCommand({
                         type: 'RENAME_ENTITY',
-                        kind: inspector.kind as 'district' | 'building' | 'road' | 'landmark',
+                        kind: inspector.kind as 'district' | 'building' | 'road' | 'landmark' | 'railStation',
                         id: inspector.id,
                         name: next,
                       });
@@ -118,7 +118,7 @@ export function InspectorCard() {
                   if (next) {
                     dispatchCommand({
                       type: 'RENAME_ENTITY',
-                      kind: inspector.kind as 'district' | 'building' | 'road' | 'landmark',
+                      kind: inspector.kind as 'district' | 'building' | 'road' | 'landmark' | 'railStation',
                       id: inspector.id,
                       name: next,
                     });
@@ -137,7 +137,8 @@ export function InspectorCard() {
               {(inspector.kind === 'district' ||
                 inspector.kind === 'building' ||
                 inspector.kind === 'road' ||
-                inspector.kind === 'landmark') && (
+                inspector.kind === 'landmark' ||
+                inspector.kind === 'railStation') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -611,6 +612,32 @@ export function InspectorCard() {
             title={`拆除「${inspector.landmarkDetails.name}」`}
           >
             <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* 铁路客/货运站专属：快捷拆除 */}
+      {inspector.railStationDetails && (
+        <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-current/10 pt-3">
+          <span className="text-[11px] opacity-65">
+            {inspector.railStationDetails.connectedToExternal
+              ? '已接入外部干线 · 自动跨城运营中'
+              : '未接入边界干线 · 仅限市内运行'}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              dispatchCommand({
+                type: 'DELETE_RAIL_STATION',
+                stationId: inspector.railStationDetails!.id,
+              });
+              clearInspector();
+            }}
+            className="flex shrink-0 items-center gap-1 rounded-xl border border-rose-500/30 px-2.5 py-1.5 text-xs font-medium text-rose-500 transition hover:bg-rose-500/10"
+            title={`拆除「${inspector.title}」`}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            拆除站点
           </button>
         </div>
       )}

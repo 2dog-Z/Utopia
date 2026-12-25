@@ -12,7 +12,8 @@ export type OverlayMode = 'none' | 'traffic' | 'price' | 'industry' | 'education
 export type AtmospherePreset = 'morning' | 'noon' | 'dusk' | 'night';
 export type QualityPreset = 'high' | 'eco';
 export type ViewMode = '2d' | '3d';
-export type ToolMode = 'select' | 'road' | 'district' | 'landmark' | 'metro' | 'bus' | 'demolish';
+export type ToolMode = 'select' | 'road' | 'district' | 'landmark' | 'rail' | 'metro' | 'bus' | 'demolish';
+export type RailSubMode = 'track' | 'passenger' | 'freight';
 export type LandmarkKind = 'university' | 'park';
 export type SimSpeed = 0 | 0.5 | 1 | 2 | 4;
 
@@ -165,6 +166,38 @@ export interface RoadSegmentRenderItem {
   flowRate: number; // 0~1 车流粒子密度参考
 }
 
+export interface RailNodeItem {
+  id: string;
+  x: number;
+  z: number;
+  isExternal?: boolean;
+}
+
+export interface RailSegmentRenderItem {
+  id: string;
+  name: string;
+  points: Array<[number, number, number]>;
+  controlPoint?: [number, number];
+  isBridge: boolean;
+  isTunnel: boolean;
+  connectedToExternal: boolean;
+  trafficLoad: number; // 0~1
+}
+
+export interface RailStationItem {
+  id: string;
+  name: string;
+  kind: 'passenger' | 'freight';
+  x: number;
+  z: number;
+  baseY: number;
+  rotation: number;
+  connectedToExternal: boolean;
+  dailyPassengers: number;
+  dailyFreightTons: number;
+  servedDistrictCount: number;
+}
+
 export interface TransitStationItem {
   id: string;
   name: string;
@@ -249,7 +282,7 @@ export interface RoadFlowSource {
 }
 
 export interface InspectorData {
-  kind: 'district' | 'building' | 'road' | 'station' | 'junction' | 'landmark';
+  kind: 'district' | 'building' | 'road' | 'station' | 'junction' | 'landmark' | 'railStation';
   id: string;
   title: string;
   subtitle: string;
@@ -274,6 +307,14 @@ export interface InspectorData {
     id: string;
     mode: 'metro' | 'bus';
     lineIds: string[];
+  };
+  railStationDetails?: {
+    id: string;
+    kind: 'passenger' | 'freight';
+    connectedToExternal: boolean;
+    dailyPassengers: number;
+    dailyFreightTons: number;
+    servedDistrictCount: number;
   };
   buildingDetails?: {
     id: string;
@@ -398,6 +439,17 @@ export interface SaveFileV1 {
     vcRatio: number;
     delayFactor: number;
   }>;
+  railNodes?: RailNodeItem[];
+  railEdges?: Array<{
+    id: string;
+    name: string;
+    fromNodeId: string;
+    toNodeId: string;
+    controlPoint?: [number, number];
+    isBridge: boolean;
+    isTunnel: boolean;
+  }>;
+  railStations?: RailStationItem[];
   transitLines?: Array<{
     id: string;
     name: string;
@@ -445,6 +497,9 @@ export interface RenderSnapshot {
   landmarks: LandmarkItem[];
   pocketParks: PocketParkItem[];
   roads: RoadSegmentRenderItem[];
+  railNodes: RailNodeItem[];
+  railSegments: RailSegmentRenderItem[];
+  railStations: RailStationItem[];
   transitLines: TransitLineRenderItem[];
   recentEvents: SimulationEvent[];
 }
@@ -566,15 +621,33 @@ export type PlayerCommand =
       landmarkId: string;
     }
   | {
+      type: 'BUILD_RAIL';
+      from: [number, number];
+      to: [number, number];
+      controlPoint?: [number, number];
+    }
+  | {
+      type: 'PLACE_RAIL_STATION';
+      kind: 'passenger' | 'freight';
+      x: number;
+      z: number;
+      name?: string;
+    }
+  | {
+      type: 'DELETE_RAIL_STATION';
+      stationId: string;
+    }
+  | {
       type: 'DEMOLISH_AT';
       x: number;
       z: number;
       stationId?: string;
       landmarkId?: string;
+      railStationId?: string;
     }
   | {
       type: 'RENAME_ENTITY';
-      kind: 'city' | 'district' | 'building' | 'road' | 'landmark' | 'transitLine';
+      kind: 'city' | 'district' | 'building' | 'road' | 'landmark' | 'transitLine' | 'railStation';
       id?: string;
       name: string;
     }
