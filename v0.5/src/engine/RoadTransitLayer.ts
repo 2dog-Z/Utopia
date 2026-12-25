@@ -211,6 +211,10 @@ export class RoadTransitLayer {
   }
 
   private getRoadSurfaceHex(vcRatio: number, tier: RoadSegmentRenderItem['tier']): string {
+    // 地下地铁视图下关闭一切道路拥堵/热力染色，统一素灰底色，避免干扰地下轨交线路视觉判断
+    if (this.isUnderground) {
+      return this.isDark ? '#3B4B63' : '#DCD8CF';
+    }
     if (vcRatio >= BALANCE.sim.vcSevereThreshold) return PALETTE.trafficCongested;
     if (vcRatio >= BALANCE.sim.vcWarningThreshold) return PALETTE.trafficWarn;
     if (this.overlay === 'traffic') return '#9AC8B3';
@@ -878,15 +882,17 @@ export class RoadTransitLayer {
   public setUndergroundMode(underground: boolean): void {
     this.isUnderground = underground;
     this.undergroundMetroGroup.visible = underground;
-    const roadOp = underground ? 0.26 : 1.0;
+    const roadOp = underground ? 0.22 : 1.0;
     for (const v of this.roads.values()) {
+      this.updateRoadColor(v);
       v.surfaceMat.opacity = roadOp;
       v.surfaceMat.depthWrite = !underground;
       v.strokeMat.opacity = roadOp;
       v.strokeMat.depthWrite = !underground;
     }
-    this.carMat.opacity = underground ? 0.22 : 1.0;
-    this.carReturnMat.opacity = underground ? 0.22 : 1.0;
+    this.busRouteLinesGroup.visible = !underground && (this.showBusRoutes || this.overlay === 'traffic');
+    this.carMat.opacity = underground ? 0.12 : 1.0;
+    this.carReturnMat.opacity = underground ? 0.12 : 1.0;
     this.centerLineMat.opacity = underground ? 0.12 : 0.65;
     for (const sharedMat of [
       this.interchangeDeckMat,
@@ -904,7 +910,7 @@ export class RoadTransitLayer {
 
   public setOverlay(overlay: OverlayMode): void {
     this.overlay = overlay;
-    this.busRouteLinesGroup.visible = this.showBusRoutes || overlay === 'traffic';
+    this.busRouteLinesGroup.visible = !this.isUnderground && (this.showBusRoutes || overlay === 'traffic');
     for (const v of this.roads.values()) this.updateRoadColor(v);
     this.refreshJunctionColors();
   }
