@@ -1,5 +1,5 @@
 # Dependencies & build outputs
-node_modules/
+node_modules
 dist/
 .vite/
 *.tsbuildinfo
