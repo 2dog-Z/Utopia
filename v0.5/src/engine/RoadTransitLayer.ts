@@ -422,7 +422,14 @@ export class RoadTransitLayer {
         const mx = Math.cos(mainAngle);
         const mz = Math.sin(mainAngle);
 
-        const deckMat = this.interchangeDeckMat;
+        const dim = this.isUnderground || this.isBusFocus;
+        const deckMat = new THREE.MeshStandardMaterial({
+          color: this.getRoadSurfaceHex(info.maxVc, info.maxTier),
+          roughness: 0.85,
+          transparent: true,
+          opacity: dim ? 0.22 : 1.0,
+          depthWrite: !dim,
+        });
         const strokeMat = this.interchangeStrokeMat;
         const pierMat = this.interchangePierMat;
 
@@ -445,6 +452,7 @@ export class RoadTransitLayer {
         bridgeDeck.receiveShadow = true;
         bridgeDeck.userData = { pickKind: 'junction', pickId: info.id };
         this.junctionGroup.add(bridgeDeck);
+        this.junctionMeshes.push({ mesh: bridgeDeck, vcRatio: info.maxVc, tier: info.maxTier });
 
         for (const sgn of [-1.25, 1.25]) {
           const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.52, 10), pierMat);
