@@ -1,0 +1,325 @@
+import { useRef, useState } from 'react';
+import {
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  MapPin,
+  Newspaper,
+  RefreshCw,
+  Upload,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { ATMOSPHERE_CONFIGS } from '../config/balance';
+import { useGameStore } from '../store/useGameStore';
+import type { SaveFileV1, SimulationEvent } from '../types/world';
+import { SparklineChart, SupplyDemandBars } from './MiniCharts';
+
+const SEVERITY_DOT: Record<SimulationEvent['severity'], string> = {
+  positive: 'bg-emerald-500',
+  info: 'bg-sky-500',
+  warning: 'bg-amber-500',
+  alert: 'bg-rose-500',
+};
+
+export function NewsTicker() {
+  const snapshot = useGameStore((s) => s.snapshot);
+  const atmosphere = useGameStore((s) => s.atmosphere);
+  const flyTo = useGameStore((s) => s.flyTo);
+  const inspectEntity = useGameStore((s) => s.inspectEntity);
+  const exportSaveFile = useGameStore((s) => s.exportSaveFile);
+  const importSaveFile = useGameStore((s) => s.importSaveFile);
+  const createNewMap = useGameStore((s) => s.createNewMap);
+  const openCityCharts = useGameStore((s) => s.cityChartsOpen);
+  const setOpenCityCharts = useGameStore((s) => s.setCityChartsOpen);
+  const toggleCityCharts = useGameStore((s) => s.toggleCityCharts);
+
+  const [openHistory, setOpenHistory] = useState(false);
+  const [chartTab, setChartTab] = useState<'pop' | 'price' | 'transit'>('pop');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  if (!snapshot) return null;
+
+  const isDark = ATMOSPHERE_CONFIGS[atmosphere].isDark;
+  const latest = snapshot.recentEvents[0];
+
+  const handleEventClick = (evt: SimulationEvent) => {
+    if (evt.focusTarget) {
+      flyTo(evt.focusTarget.x, evt.focusTarget.z, evt.focusTarget.overlay);
+      if (evt.focusTarget.inspectKind && evt.focusTarget.inspectId) {
+        inspectEntity(evt.focusTarget.inspectKind, evt.focusTarget.inspectId);
+      }
+    }
+    setOpenHistory(false);
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result)) as SaveFileV1;
+        if (parsed && typeof parsed.seed === 'number' && Array.isArray(parsed.districts)) {
+          importSaveFile(parsed);
+        }
+      } catch {
+        // 忽略非法 JSON
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const glass = isDark
+    ? 'bg-slate-900/78 text-slate-100 border-slate-700/70'
+    : 'bg-white/85 text-slate-800 border-stone-200/90';
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 top-4 z-20 flex items-start justify-between px-4 sm:px-6">
+      {/* 左上角城市状态 + 供需图表抽屉 + 极简存档/换图图标 */}
+      <div className="pointer-events-auto relative flex flex-col items-start">
+        <div
+          className={`flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-full border px-3.5 py-2 shadow-sm backdrop-blur-md transition-colors ${glass}`}
+        >
+          <button
+            type="button"
+            onClick={toggleCityCharts}
+            title="点击展开/收起城市供需与趋势图表"
+            className="flex items-center gap-2.5 rounded-full text-left transition hover:opacity-80"
+          >
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-teal-500" />
+              <span className="text-sm font-semibold tracking-tight">{snapshot.stats.cityName}</span>
+            </div>
+            <span className="text-xs opacity-40">|</span>
+            <span className="text-xs opacity-75">{snapshot.simDateLabel}</span>
+            <span className="hidden text-xs opacity-40 md:inline">|</span>
+            <div className="hidden items-center gap-1 text-xs md:flex">
+              <Users className="h-3.5 w-3.5 opacity-60" />
+              <span className="font-medium tabular-nums">{snapshot.stats.population.toLocaleString()}</span>
+            </div>
+            <div className="hidden items-center gap-1 text-xs lg:flex">
+              <Wallet className="h-3.5 w-3.5 opacity-60" />
+              <span className="font-medium tabular-nums">¥{snapshot.stats.treasury}M</span>
+              <span
+                className={`text-[11px] ${
+                  snapshot.stats.monthlyNet >= 0 ? 'text-emerald-500' : 'text-rose-500'
+                }`}
+              >
+                {snapshot.stats.monthlyNet >= 0 ? `+${snapshot.stats.monthlyNet}` : snapshot.stats.monthlyNet}
+              </span>
+            </div>
+            <span
+              className={`ml-0.5 flex items-center rounded-full p-1 transition ${
+                openCityCharts ? 'bg-sky-500/20 text-sky-600 dark:text-sky-300' : 'opacity-60'
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+            </span>
+          </button>
+
+          <span className="text-xs opacity-30">|</span>
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => void exportSaveFile()}
+              title="导出完整 JSON 存档"
+              className="rounded-full p-1 opacity-65 transition hover:bg-black/5 hover:opacity-100"
+            >
+              <Download className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="导入 JSON 存档"
+              className="rounded-full p-1 opacity-65 transition hover:bg-black/5 hover:opacity-100"
+            >
+              <Upload className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={createNewMap}
+              title="随机新种子地图"
+              className="rounded-full p-1 opacity-65 transition hover:bg-black/5 hover:opacity-100"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+          </div>
+        </div>
+
+        {/* 城市供需与趋势看板抽屉 */}
+        {openCityCharts && (
+          <div
+            className={`mt-2 w-[340px] max-w-[92vw] rounded-2xl border p-4 shadow-lg backdrop-blur-md ${glass}`}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <div className="text-xs font-semibold">城市供需与运行趋势</div>
+                <div className="text-[10px] opacity-55">
+                  常住 {snapshot.stats.population.toLocaleString()} 人 · 岗位 {snapshot.stats.jobs.toLocaleString()} · 均价 ¥{snapshot.stats.avgPrice.toFixed(1)}万
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpenCityCharts(false)}
+                className="rounded-full p-1 opacity-55 hover:bg-black/5 hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <SupplyDemandBars rows={snapshot.citySupplyDemand} isDark={isDark} />
+
+            <div className="mt-3.5 border-t border-current/10 pt-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[11px] font-medium opacity-65">近 18 月趋势</span>
+                <div
+                  className={`flex items-center gap-0.5 rounded-lg p-0.5 text-[10px] ${
+                    isDark ? 'bg-white/8' : 'bg-stone-900/[0.06]'
+                  }`}
+                >
+                  {(
+                    [
+                      { id: 'pop', label: '人口岗位' },
+                      { id: 'price', label: '均价通勤' },
+                      { id: 'transit', label: '轨交收支' },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setChartTab(t.id)}
+                      className={`rounded-md px-2 py-0.5 font-medium transition ${
+                        chartTab === t.id
+                          ? isDark
+                            ? 'bg-slate-700 text-white shadow-xs'
+                            : 'bg-white text-slate-900 shadow-xs'
+                          : 'opacity-60 hover:opacity-100'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {chartTab === 'pop' && (
+                <SparklineChart
+                  isDark={isDark}
+                  labels={snapshot.cityHistory.map((h) => h.monthLabel)}
+                  series={[
+                    { label: '人口', color: '#D99B66', values: snapshot.cityHistory.map((h) => h.population) },
+                    { label: '岗位', color: '#4A89B8', values: snapshot.cityHistory.map((h) => h.jobs) },
+                  ]}
+                />
+              )}
+              {chartTab === 'price' && (
+                <SparklineChart
+                  isDark={isDark}
+                  labels={snapshot.cityHistory.map((h) => h.monthLabel)}
+                  series={[
+                    { label: '均价', color: '#E07A5F', values: snapshot.cityHistory.map((h) => h.avgPrice), unit: '万' },
+                    { label: '通勤', color: '#0D9488', values: snapshot.cityHistory.map((h) => h.avgCommuteMin), unit: '分' },
+                  ]}
+                />
+              )}
+              {chartTab === 'transit' && (
+                <SparklineChart
+                  isDark={isDark}
+                  labels={snapshot.cityHistory.map((h) => h.monthLabel)}
+                  series={[
+                    { label: '轨交分担', color: '#0284C7', values: snapshot.cityHistory.map((h) => h.transitShare), unit: '%' },
+                    { label: '月收支', color: '#10B981', values: snapshot.cityHistory.map((h) => h.monthlyNet), unit: 'M' },
+                  ]}
+                />
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 顶部居中《瘟疫公司》式极简实时新闻条 */}
+      {latest && (
+        <div className="pointer-events-auto relative mx-3 flex flex-col items-center">
+          <div
+            className={`flex max-w-xl items-center gap-2.5 rounded-full border px-3.5 py-2 shadow-sm backdrop-blur-md transition-all ${glass}`}
+          >
+            <button
+              type="button"
+              onClick={() => handleEventClick(latest)}
+              className="group flex min-w-0 items-center gap-2 text-left"
+              title="点击平滑定位至现场"
+            >
+              <span className={`h-2 w-2 shrink-0 rounded-full ${SEVERITY_DOT[latest.severity]}`} />
+              <span className="shrink-0 rounded-md bg-black/5 px-1.5 py-0.5 text-[11px] font-medium dark:bg-white/10">
+                {latest.tag}
+                {(latest.count ?? 1) > 1 ? ` ×${latest.count}` : ''}
+              </span>
+              <span className="truncate text-xs leading-tight opacity-90 group-hover:underline">
+                {latest.message}
+              </span>
+              {latest.focusTarget && (
+                <MapPin className="h-3.5 w-3.5 shrink-0 opacity-45 transition-opacity group-hover:opacity-100" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setOpenHistory((v) => !v)}
+              className="ml-1 flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] opacity-60 transition hover:bg-black/5 hover:opacity-100"
+              title="展开《城市日报》"
+            >
+              <Newspaper className="h-3.5 w-3.5" />
+              {openHistory ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            </button>
+          </div>
+
+          {openHistory && (
+            <div
+              className={`mt-2 w-[420px] max-w-[90vw] rounded-2xl border p-3 shadow-lg backdrop-blur-md ${glass}`}
+            >
+              <div className="mb-2 flex items-center justify-between px-1">
+                <span className="text-xs font-semibold">城市日报 · 真实演化脉搏</span>
+                <span className="text-[11px] opacity-55">点击任意条目定位现场</span>
+              </div>
+              <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
+                {snapshot.recentEvents.map((evt) => (
+                  <button
+                    key={evt.id}
+                    type="button"
+                    onClick={() => handleEventClick(evt)}
+                    className="flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left transition hover:bg-black/5"
+                  >
+                    <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${SEVERITY_DOT[evt.severity]}`} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold">
+                          {evt.tag}
+                          {(evt.count ?? 1) > 1 ? ` ×${evt.count}` : ''}
+                        </span>
+                        <span className="text-[10px] opacity-50">{evt.monthLabel}</span>
+                      </div>
+                      <p className="mt-0.5 text-xs leading-snug opacity-85">{evt.message}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="hidden w-24 lg:block" />
+    </div>
+  );
+}
