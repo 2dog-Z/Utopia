@@ -16,6 +16,7 @@ interface RoadVisual {
   root: THREE.Group;
   curve: THREE.CatmullRomCurve3;
   roadLen: number;
+  surfaceGeo: THREE.BufferGeometry;
   surfaceMat: THREE.MeshStandardMaterial;
   strokeMat: THREE.MeshStandardMaterial;
   laneOffset: number;
@@ -52,6 +53,8 @@ export class RoadTransitLayer {
   private isDark = false;
   private isUnderground = false;
   private isBusFocus = false;
+  /** 路口平均 V/C 缓存，用于交通压力视角下相邻路段之间的顶点色平滑渐变过渡 */
+  private endpointAvgVc = new Map<string, number>();
   private overlay: OverlayMode = 'none';
   private quality: QualityPreset = 'high';
   private terrain: TerrainSnapshot | null = null;
@@ -158,6 +161,28 @@ export class RoadTransitLayer {
     terrain?: TerrainSnapshot,
   ): void {
     if (terrain) this.terrain = terrain;
+
+    // 预计算每个端点处的相邻路段平均 V/C，供交通压力视角顶点色平滑渐变
+    const epSum = new Map<string, { sum: number; count: number }>();
+    const epKey = (pt: [number, number, number]) => `${pt[0].toFixed(1)},${pt[2].toFixed(1)}`;
+    for (const r of roads) {
+      if (r.points.length < 2) continue;
+      for (const pt of [r.points[0], r.points[r.points.length - 1]]) {
+        const k = epKey(pt);
+        const cur = epSum.get(k);
+        if (cur) {
+          cur.sum += r.vcRatio;
+          cur.count += 1;
+        } else {
+          epSum.set(k, { sum: r.vcRatio, count: 1 });
+        }
+      }
+    }
+    this.endpointAvgVc.clear();
+    for (const [k, v] of epSum.entries()) {
+      this.endpointAvgVc.set(k, v.sum / Math.max(1, v.count));
+    }
+
     const seen = new Set<string>();
     for (const r of roads) {
       seen.add(r.id);
@@ -211,14 +236,32 @@ export class RoadTransitLayer {
     return tier === 'expressway' ? 0.028 : tier === 'arterial' ? 0.014 : 0.0;
   }
 
+  /** 交通压力连续柔和莫兰迪渐变色（绿畅通 → 暖琥珀繁忙 → 珊瑚红拥堵） */
+  private vcToTrafficColor(vcRatio: number): THREE.Color {
+    const cGreen = new THREE.Color('#7EC8A4');
+    const cMid = new THREE.Color('#CADB93');
+    const cWarn = new THREE.Color(PALETTE.trafficWarn);
+    const cRed = new THREE.Color(PALETTE.trafficCongested);
+    const v = Math.max(0, vcRatio);
+    if (v <= 0.5) {
+      return cGreen.lerp(cMid, v / 0.5);
+    }
+    if (v <= BALANCE.sim.vcWarningThreshold) {
+      return cMid.lerp(cWarn, (v - 0.5) / Math.max(0.05, BALANCE.sim.vcWarningThreshold - 0.5));
+    }
+    const t = Math.min(1, (v - BALANCE.sim.vcWarningThreshold) / Math.max(0.1, 1.25 - BALANCE.sim.vcWarningThreshold));
+    return cWarn.lerp(cRed, t);
+  }
+
   private getRoadSurfaceHex(vcRatio: number, tier: RoadSegmentRenderItem['tier']): string {
-    // 地下地铁视图或公交线路透视视图下，关闭道路拥堵/热力染色，统一素灰底色，让轨交/公交线路一眼清晰
+    // 地下地铁视图或公交线路透视视图下，关闭道路染色，统一素灰底色
     if (this.isUnderground || this.isBusFocus) {
       return this.isDark ? '#3B4B63' : '#DCD8CF';
     }
-    if (vcRatio >= BALANCE.sim.vcSevereThreshold) return PALETTE.trafficCongested;
-    if (vcRatio >= BALANCE.sim.vcWarningThreshold) return PALETTE.trafficWarn;
-    if (this.overlay === 'traffic') return '#9AC8B3';
+    // 仅在「交通压力」专题视角下对道路进行绿/黄/红渐变染色，平时白模视角保持纯净道路底色
+    if (this.overlay === 'traffic') {
+      return `#${this.vcToTrafficColor(vcRatio).getHexString()}`;
+    }
     if (this.isDark) return tier === 'local' ? '#36465E' : '#465A78';
     return tier === 'local' ? PALETTE.roadLocal : PALETTE.roadArterial;
   }
@@ -454,12 +497,16 @@ export class RoadTransitLayer {
     root.add(strokeMesh);
 
     const surfaceGeo = this.createRibbonGeometry(curve, width, 28, 0.0);
+    const vCount = surfaceGeo.getAttribute('position').count;
+    const initColors = new Float32Array(vCount * 3).fill(1);
+    surfaceGeo.setAttribute('color', new THREE.BufferAttribute(initColors, 3));
     const surfaceMat = new THREE.MeshStandardMaterial({
       color: r.tier === 'local' ? PALETTE.roadLocal : PALETTE.roadArterial,
+      vertexColors: true,
       roughness: 0.85,
       transparent: true,
-      opacity: this.isUnderground ? 0.26 : 1.0,
-      depthWrite: !this.isUnderground,
+      opacity: this.isUnderground || this.isBusFocus ? 0.22 : 1.0,
+      depthWrite: !(this.isUnderground || this.isBusFocus),
     });
     const surfaceMesh = new THREE.Mesh(surfaceGeo, surfaceMat);
     surfaceMesh.receiveShadow = true;
@@ -556,6 +603,7 @@ export class RoadTransitLayer {
       root,
       curve,
       roadLen,
+      surfaceGeo,
       surfaceMat,
       strokeMat,
       laneOffset,
@@ -865,8 +913,50 @@ export class RoadTransitLayer {
   }
 
   private updateRoadColor(visual: RoadVisual): void {
-    const { vcRatio, tier } = visual.item;
-    visual.surfaceMat.color.set(this.getRoadSurfaceHex(vcRatio, tier));
+    const { vcRatio, tier, points } = visual.item;
+    const colorAttr = visual.surfaceGeo.getAttribute('color') as THREE.BufferAttribute | undefined;
+
+    if (this.overlay === 'traffic' && !this.isUnderground && !this.isBusFocus && colorAttr) {
+      // 交通压力视角：沿路段平滑顶点色渐变，两端向相邻路口均值过渡，消除路段衔接硬色差
+      visual.surfaceMat.color.set('#FFFFFF');
+      const startKey = points.length >= 2 ? `${points[0][0].toFixed(1)},${points[0][2].toFixed(1)}` : '';
+      const endKey =
+        points.length >= 2
+          ? `${points[points.length - 1][0].toFixed(1)},${points[points.length - 1][2].toFixed(1)}`
+          : '';
+      const startVc = this.endpointAvgVc.get(startKey) ?? vcRatio;
+      const endVc = this.endpointAvgVc.get(endKey) ?? vcRatio;
+      const cStart = this.vcToTrafficColor(startVc);
+      const cMid = this.vcToTrafficColor(vcRatio);
+      const cEnd = this.vcToTrafficColor(endVc);
+      const tmp = new THREE.Color();
+
+      const pairs = Math.max(1, Math.floor(colorAttr.count / 2));
+      for (let i = 0; i < pairs; i++) {
+        const t = pairs > 1 ? i / (pairs - 1) : 0.5;
+        if (t <= 0.5) {
+          const u = t * 2;
+          const s = u * u * (3 - 2 * u);
+          tmp.copy(cStart).lerp(cMid, s);
+        } else {
+          const u = (t - 0.5) * 2;
+          const s = u * u * (3 - 2 * u);
+          tmp.copy(cMid).lerp(cEnd, s);
+        }
+        colorAttr.setXYZ(i * 2, tmp.r, tmp.g, tmp.b);
+        colorAttr.setXYZ(i * 2 + 1, tmp.r, tmp.g, tmp.b);
+      }
+      colorAttr.needsUpdate = true;
+    } else {
+      // 平时白模 / 地铁 / 公交视图：纯净均匀底色
+      visual.surfaceMat.color.set(this.getRoadSurfaceHex(vcRatio, tier));
+      if (colorAttr) {
+        for (let i = 0; i < colorAttr.count; i++) {
+          colorAttr.setXYZ(i, 1, 1, 1);
+        }
+        colorAttr.needsUpdate = true;
+      }
+    }
     visual.strokeMat.color.set(this.isDark ? '#28364A' : PALETTE.roadStroke);
   }
 
