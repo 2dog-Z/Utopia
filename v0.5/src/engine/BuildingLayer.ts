@@ -32,7 +32,7 @@ export class BuildingLayer {
   private planShadowMat: THREE.MeshBasicMaterial;
   private roofPrismGeo: THREE.BufferGeometry;
   private isUnderground = false;
-  private isDark = false;
+  private nightFactor = 0;
 
   constructor() {
     const resFacadeTex = this.createResidentialFacadeTex();
@@ -455,10 +455,10 @@ export class BuildingLayer {
       this.planOutlineMat.opacity = 0.06;
       this.planShadowMat.opacity = 0;
     } else {
-      this.planOutlineMat.opacity = this.isDark
-        ? 0.08 + planWeight * 0.24
-        : 0.06 + planWeight * 0.42;
-      this.planShadowMat.opacity = this.isDark ? 0 : planWeight * 0.145;
+      const dayOutline = 0.06 + planWeight * 0.42;
+      const nightOutline = 0.08 + planWeight * 0.24;
+      this.planOutlineMat.opacity = dayOutline + (nightOutline - dayOutline) * this.nightFactor;
+      this.planShadowMat.opacity = planWeight * 0.145 * (1 - this.nightFactor);
     }
   }
 
@@ -482,12 +482,17 @@ export class BuildingLayer {
   }
 
   public setAtmosphere(isDark: boolean, emissiveBoost: number): void {
-    this.isDark = isDark;
-    this.planOutlineMat.color.set(isDark ? '#647996' : '#8E8678');
+    this.setAtmosphereFactor(isDark ? 1 : 0, emissiveBoost);
+  }
+
+  /** 连续昼夜插值因子 nightFactor ∈ [0, 1]，建筑体块色温与窗灯无缝同步过渡 */
+  public setAtmosphereFactor(nightFactor: number, emissiveBoost: number): void {
+    const f = Math.max(0, Math.min(1, nightFactor));
+    this.nightFactor = f;
+    this.planOutlineMat.color.set('#8E8678').lerp(new THREE.Color('#647996'), f);
     const setPair = (key: string, darkHex: string, lightHex: string) => {
-      const hex = isDark ? darkHex : lightHex;
-      this.roofMaterials[key].color.set(hex);
-      this.facadeMaterials[key].color.set(hex);
+      this.roofMaterials[key].color.set(lightHex).lerp(new THREE.Color(darkHex), f);
+      this.facadeMaterials[key].color.set(lightHex).lerp(new THREE.Color(darkHex), f);
     };
 
     // 静谧夜景保持高级素雅的蓝灰建筑沙盘体块 + 克制的差异化立面微光
@@ -495,7 +500,7 @@ export class BuildingLayer {
     setPair('commercial', '#566175', PALETTE.buildings.commercial);
     setPair('office', '#435875', PALETTE.buildings.office);
     setPair('industrial', '#3D4C60', PALETTE.buildings.industrial);
-    this.roofMaterials.vacant.color.set(isDark ? '#364354' : PALETTE.buildings.vacant);
+    this.roofMaterials.vacant.color.set(PALETTE.buildings.vacant).lerp(new THREE.Color('#364354'), f);
 
     this.facadeMaterials.residential.emissiveIntensity = emissiveBoost * 0.58;
     this.facadeMaterials.commercial.emissiveIntensity = emissiveBoost * 0.75;

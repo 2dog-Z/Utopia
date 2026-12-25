@@ -857,14 +857,17 @@ export class SceneRenderer {
   private autoDayNight = true;
   /** 视觉昼夜循环相位（0=晨光, 0.25=正午, 0.50=暖黄昏, 0.75=静谧夜景），完全与仿真流速解耦 */
   private dayNightPhase = 0.25;
-  private targetDayNightPhase: number | null = null;
+  private transitionStartPhase = 0.25;
+  private transitionDelta = 0;
+  private transitionElapsed = 0;
+  private transitionDuration = 2.2;
+  private isTransitioningAtmosphere = false;
   private initializedAtmosphere = false;
-  private lastCycleIsDark = false;
   private onAutoAtmosphereCallback?: (preset: AtmospherePreset) => void;
 
   public setAutoDayNight(enabled: boolean): void {
     this.autoDayNight = enabled;
-    if (enabled) this.targetDayNightPhase = null;
+    if (enabled) this.isTransitioningAtmosphere = false;
   }
 
   public setOnAutoAtmosphere(cb: (preset: AtmospherePreset) => void): void {
@@ -946,13 +949,22 @@ export class SceneRenderer {
     if (!this.initializedAtmosphere) {
       this.initializedAtmosphere = true;
       this.dayNightPhase = nextPhase;
-      this.targetDayNightPhase = null;
+      this.isTransitioningAtmosphere = false;
       this.applyAtmosphereAtPhase(nextPhase);
       return;
     }
     if (!this.autoDayNight) {
-      // 手动切换时段时，通过平滑相位插值过渡天光、太阳弧线、阴影与建筑灯火（约 0.9 秒丝滑过渡）
-      this.targetDayNightPhase = nextPhase;
+      // 手动切换时段：使用 2.2 秒缓入缓出动画（连续插值天色、太阳弧线、材质与灯火，零单帧跳变）
+      let diff = nextPhase - this.dayNightPhase;
+      if (diff > 0.5) diff -= 1;
+      if (diff < -0.5) diff += 1;
+      if (Math.abs(diff) < 0.001) return;
+      this.transitionStartPhase = this.dayNightPhase;
+      this.transitionDelta = diff;
+      this.transitionElapsed = 0;
+      // 跨 2 个时段（如 正午↔夜景）2.6 秒，跨 1 个时段（如 正午→黄昏）1.9 秒
+      this.transitionDuration = Math.abs(diff) > 0.35 ? 2.6 : 1.9;
+      this.isTransitioningAtmosphere = true;
     }
   }
 
@@ -1805,13 +1817,12 @@ export class SceneRenderer {
     const warmTarget = Math.max(0, (emissive - 0.15) * 18);
     for (const pl of this.cityWarmLights) pl.intensity = warmTarget;
 
-    const isDarkNow = wrapped >= 0.64 && wrapped < 0.92;
-    this.buildingLayer.setAtmosphere(isDarkNow, emissive);
-    if (isDarkNow !== this.lastCycleIsDark) {
-      this.lastCycleIsDark = isDarkNow;
-      this.terrainLayer.setAtmosphere(isDarkNow);
-      this.roadTransitLayer.setAtmosphere(isDarkNow);
-    }
+    // 连续平滑夜色因子 nightFactor ∈ [0, 1]（晨光 0 → 正午 0 → 暖黄昏 0.14 → 静谧夜景 1.0），零单帧跳变
+    const nightKeys = [0.0, 0.0, 0.14, 1.0];
+    const nightFactor = nightKeys[idxA] + (nightKeys[idxB] - nightKeys[idxA]) * smoothT;
+    this.buildingLayer.setAtmosphereFactor(nightFactor, emissive);
+    this.terrainLayer.setAtmosphereFactor(nightFactor);
+    this.roadTransitLayer.setAtmosphereFactor(nightFactor);
 
     if (this.autoDayNight) {
       const nearestPreset = order[Math.round(scaled) % 4];
@@ -1830,19 +1841,16 @@ export class SceneRenderer {
       return;
     }
 
-    if (this.targetDayNightPhase !== null) {
-      // 手动切换时段：沿最短环路平滑过渡（如 正午 → 暖黄昏 → 静谧夜景）
-      let diff = this.targetDayNightPhase - this.dayNightPhase;
-      if (diff > 0.5) diff -= 1;
-      if (diff < -0.5) diff += 1;
-      if (Math.abs(diff) < 0.001) {
-        this.dayNightPhase = this.targetDayNightPhase;
-        this.targetDayNightPhase = null;
-      } else {
-        const step = 1 - Math.exp(-5.2 * dt);
-        this.dayNightPhase = ((this.dayNightPhase + diff * step) % 1 + 1) % 1;
-      }
+    if (this.isTransitioningAtmosphere) {
+      this.transitionElapsed += dt;
+      const rawT = Math.min(1, this.transitionElapsed / this.transitionDuration);
+      // 三次缓入缓出（easeInOutCubic），起步柔和、中段流畅、收尾沉静
+      const ease = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+      this.dayNightPhase = ((this.transitionStartPhase + this.transitionDelta * ease) % 1 + 1) % 1;
       this.applyAtmosphereAtPhase(this.dayNightPhase);
+      if (rawT >= 1) {
+        this.isTransitioningAtmosphere = false;
+      }
     }
   }
 

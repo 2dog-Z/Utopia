@@ -46,7 +46,7 @@ export class TerrainLayer {
   private districtMeshes: Array<{ mesh: THREE.InstancedMesh; baseColor: THREE.Color; district: DistrictSnapshot }> = [];
   private districtCellGeo: THREE.PlaneGeometry;
   private isUnderground = false;
-  private isDark = false;
+  private nightFactor = 0;
   private overlay: OverlayMode = 'none';
 
   constructor() {
@@ -330,7 +330,7 @@ export class TerrainLayer {
     this.rebuildHeatmapOverlay(mapSize);
     this.updateHeatmapTexture();
 
-    this.setAtmosphere(this.isDark);
+    this.setAtmosphereFactor(this.nightFactor);
   }
 
   private rebuildHeatmapOverlay(mapSize: number): void {
@@ -609,7 +609,7 @@ export class TerrainLayer {
         addMesh(new THREE.SphereGeometry(0.065, 10, 10), this.landmarkGlowMaterial, -0.34, 0.22, 1.24);
         addMesh(new THREE.SphereGeometry(0.065, 10, 10), this.landmarkGlowMaterial, 0.34, 0.22, 1.24);
 
-        const quadLight = new THREE.PointLight('#FFCC80', this.isDark ? 3.2 : 0, 8.5, 1.6);
+        const quadLight = new THREE.PointLight('#FFCC80', this.nightFactor * 3.2, 8.5, 1.6);
         quadLight.position.set(0, 1.15, 0.2);
         g.add(quadLight);
         this.landmarkPointLights.push(quadLight);
@@ -641,7 +641,7 @@ export class TerrainLayer {
         for (const [lx, lz] of lamps) {
           addMesh(new THREE.SphereGeometry(0.07, 10, 10), this.landmarkGlowMaterial, lx, 0.2, lz);
         }
-        const parkLight = new THREE.PointLight('#FFD38E', this.isDark ? 2.2 : 0, 7.5, 1.7);
+        const parkLight = new THREE.PointLight('#FFD38E', this.nightFactor * 2.2, 7.5, 1.7);
         parkLight.position.set(0.1, 0.9, 0.1);
         g.add(parkLight);
         this.landmarkPointLights.push(parkLight);
@@ -742,26 +742,35 @@ export class TerrainLayer {
   }
 
   public setAtmosphere(isDark: boolean): void {
-    this.isDark = isDark;
-    this.landMaterial.color.set(isDark ? '#253245' : PALETTE.landBase);
-    this.waterMaterial.color.set(isDark ? '#18334E' : PALETTE.waterShallow);
-    this.waterMaterial.emissive.set(isDark ? '#0E243B' : '#000000');
-    this.waterMaterial.emissiveIntensity = isDark ? 0.55 : 0;
-    this.parkMaterial.color.set(isDark ? '#2A4743' : PALETTE.greenery);
-    this.treeMaterial.color.set(isDark ? '#3A635A' : '#B5CCB0');
-    this.uniWallMaterial.color.set(isDark ? '#4B5C74' : '#F6F2EA');
-    this.uniWingFacadeMaterial.color.set(isDark ? '#4B5C74' : '#F6F2EA');
-    this.uniWingFacadeMaterial.emissiveIntensity = isDark ? 0.72 : 0.0;
-    this.uniAccentMaterial.color.set(isDark ? '#547182' : '#9EB5B8');
-    this.uniAccentMaterial.emissiveIntensity = isDark ? 0.24 : 0.0;
-    this.landmarkGlowMaterial.color.set(isDark ? '#FFE2A8' : '#E6E0D3');
-    this.landmarkGlowMaterial.emissiveIntensity = isDark ? 0.92 : 0.0;
+    this.setAtmosphereFactor(isDark ? 1 : 0);
+  }
+
+  /** 连续昼夜插值因子 nightFactor ∈ [0, 1]，彻底消除昼夜切换单帧跳变 */
+  public setAtmosphereFactor(nightFactor: number): void {
+    const f = Math.max(0, Math.min(1, nightFactor));
+    this.nightFactor = f;
+    const lerpHex = (lightHex: string, darkHex: string, target: THREE.Color) => {
+      target.set(lightHex).lerp(new THREE.Color(darkHex), f);
+    };
+
+    lerpHex(PALETTE.landBase, '#253245', this.landMaterial.color);
+    lerpHex(PALETTE.waterShallow, '#18334E', this.waterMaterial.color);
+    lerpHex('#000000', '#0E243B', this.waterMaterial.emissive);
+    this.waterMaterial.emissiveIntensity = f * 0.55;
+    lerpHex(PALETTE.greenery, '#2A4743', this.parkMaterial.color);
+    lerpHex('#B5CCB0', '#3A635A', this.treeMaterial.color);
+    lerpHex('#F6F2EA', '#4B5C74', this.uniWallMaterial.color);
+    lerpHex('#F6F2EA', '#4B5C74', this.uniWingFacadeMaterial.color);
+    this.uniWingFacadeMaterial.emissiveIntensity = f * 0.72;
+    lerpHex('#9EB5B8', '#547182', this.uniAccentMaterial.color);
+    this.uniAccentMaterial.emissiveIntensity = f * 0.24;
+    lerpHex('#E6E0D3', '#FFE2A8', this.landmarkGlowMaterial.color);
+    this.landmarkGlowMaterial.emissiveIntensity = f * 0.92;
     for (const pl of this.landmarkPointLights) {
-      pl.intensity = isDark ? 2.8 : 0;
+      pl.intensity = f * 2.8;
     }
     const darkHills = ['#2B3B52', '#31445E', '#384D6B'];
     const lightHills = [PALETTE.hillStep1, PALETTE.hillStep2, PALETTE.hillStep3];
-    this.hillMaterials.forEach((m, idx) => m.color.set(isDark ? darkHills[idx] : lightHills[idx]));
-    if (this.isUnderground) this.setUndergroundMode(true);
+    this.hillMaterials.forEach((m, idx) => lerpHex(lightHills[idx], darkHills[idx], m.color));
   }
 }

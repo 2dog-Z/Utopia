@@ -51,7 +51,7 @@ export class RoadTransitLayer {
   private trains: TrainVisual[] = [];
   private lastTransitSig = '';
   private showBusRoutes = false;
-  private isDark = false;
+  private nightFactor = 0;
   private isUnderground = false;
   private isBusFocus = false;
   /** 路口平均 V/C 缓存，用于交通压力视角下相邻路段之间的顶点色平滑渐变过渡 */
@@ -258,16 +258,18 @@ export class RoadTransitLayer {
   }
 
   private getRoadSurfaceHex(vcRatio: number, tier: RoadSegmentRenderItem['tier']): string {
+    const f = this.nightFactor;
     // 地下地铁视图或公交线路透视视图下，关闭道路染色，统一素灰底色
     if (this.isUnderground || this.isBusFocus) {
-      return this.isDark ? '#3B4B63' : '#DCD8CF';
+      return `#${new THREE.Color('#DCD8CF').lerp(new THREE.Color('#3B4B63'), f).getHexString()}`;
     }
     // 仅在「交通压力」专题视角下对道路进行绿/黄/红渐变染色，平时白模视角保持纯净道路底色
     if (this.overlay === 'traffic') {
       return `#${this.vcToTrafficColor(vcRatio).getHexString()}`;
     }
-    if (this.isDark) return tier === 'local' ? '#36465E' : '#465A78';
-    return tier === 'local' ? PALETTE.roadLocal : PALETTE.roadArterial;
+    const dayHex = tier === 'local' ? PALETTE.roadLocal : PALETTE.roadArterial;
+    const nightHex = tier === 'local' ? '#36465E' : '#465A78';
+    return `#${new THREE.Color(dayHex).lerp(new THREE.Color(nightHex), f).getHexString()}`;
   }
 
   private rebuildJunctions(roads: RoadSegmentRenderItem[], roadNodes: RoadNodeItem[]): void {
@@ -969,7 +971,7 @@ export class RoadTransitLayer {
         colorAttr.needsUpdate = true;
       }
     }
-    visual.strokeMat.color.set(this.isDark ? '#28364A' : PALETTE.roadStroke);
+    visual.strokeMat.color.set(PALETTE.roadStroke).lerp(new THREE.Color('#28364A'), this.nightFactor);
   }
 
   private refreshJunctionColors(): void {
@@ -1037,16 +1039,25 @@ export class RoadTransitLayer {
   }
 
   public setAtmosphere(isDark: boolean): void {
-    this.isDark = isDark;
-    this.carMat.color.set(isDark ? '#FFE699' : '#F4B45A');
-    this.carReturnMat.color.set(isDark ? '#FFD08A' : '#E08E45');
-    this.centerLineMat.color.set(isDark ? '#647996' : '#D4CFC4');
-    this.interchangeDeckMat.color.set(isDark ? '#546885' : '#FAF7F0');
-    this.interchangeStrokeMat.color.set(isDark ? '#28364A' : PALETTE.roadStroke);
-    this.interchangePierMat.color.set(isDark ? '#3E506B' : '#DFDAD0');
-    this.roundaboutIslandMat.color.set(isDark ? '#2A4743' : '#C3D6BE');
-    this.tunnelConcreteMat.color.set(isDark ? '#455770' : '#EBE6DC');
-    this.tunnelWingMat.color.set(isDark ? '#384961' : '#DFD9CC');
+    this.setAtmosphereFactor(isDark ? 1 : 0);
+  }
+
+  /** 连续昼夜插值因子 nightFactor ∈ [0, 1]，道路/立交/隧道/车灯丝滑过渡 */
+  public setAtmosphereFactor(nightFactor: number): void {
+    const f = Math.max(0, Math.min(1, nightFactor));
+    this.nightFactor = f;
+    const lerpHex = (lightHex: string, darkHex: string, target: THREE.Color) => {
+      target.set(lightHex).lerp(new THREE.Color(darkHex), f);
+    };
+    lerpHex('#F4B45A', '#FFE699', this.carMat.color);
+    lerpHex('#E08E45', '#FFD08A', this.carReturnMat.color);
+    lerpHex('#D4CFC4', '#647996', this.centerLineMat.color);
+    lerpHex('#FAF7F0', '#546885', this.interchangeDeckMat.color);
+    lerpHex(PALETTE.roadStroke, '#28364A', this.interchangeStrokeMat.color);
+    lerpHex('#DFDAD0', '#3E506B', this.interchangePierMat.color);
+    lerpHex('#C3D6BE', '#2A4743', this.roundaboutIslandMat.color);
+    lerpHex('#EBE6DC', '#455770', this.tunnelConcreteMat.color);
+    lerpHex('#DFD9CC', '#384961', this.tunnelWingMat.color);
     for (const v of this.roads.values()) this.updateRoadColor(v);
     this.refreshJunctionColors();
   }
