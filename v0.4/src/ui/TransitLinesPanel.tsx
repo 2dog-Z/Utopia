@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Bus, Minus, Plus, Repeat, TrainFront, Trash2 } from 'lucide-react';
 import { ATMOSPHERE_CONFIGS } from '../config/balance';
 import { useGameStore } from '../store/useGameStore';
@@ -16,6 +17,7 @@ export function TransitLinesPanel() {
   const transitPanelOpen = useGameStore((s) => s.transitPanelOpen);
   const dispatchCommand = useGameStore((s) => s.dispatchCommand);
   const atmosphere = useGameStore((s) => s.atmosphere);
+  const [expandedLineId, setExpandedLineId] = useState<string | null>(null);
 
   const lines = snapshot?.transitLines ?? [];
   const showPanel = transitPanelOpen || activeTool === 'metro' || activeTool === 'bus';
@@ -109,7 +111,19 @@ export function TransitLinesPanel() {
                     ) : (
                       <Bus className="h-3 w-3 shrink-0 opacity-70" />
                     )}
-                    <span className="truncate text-xs font-medium">{line.name}</span>
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setExpandedLineId((cur) => (cur === line.id ? null : line.id));
+                        setActiveTransitLineId(line.id);
+                      }}
+                      title={line.name}
+                      className={`text-xs font-medium ${
+                        expandedLineId === line.id ? 'whitespace-normal break-words' : 'truncate'
+                      }`}
+                    >
+                      {line.name}
+                    </span>
                     {line.isLoop && (
                       <span title="环线运营" className="text-sky-500">
                         <Repeat className="h-3 w-3" />

@@ -46,10 +46,15 @@ export function InspectorCard() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [districtTab, setDistrictTab] = useState<'overview' | 'charts'>('overview');
   const [districtTrendTab, setDistrictTrendTab] = useState<'pop' | 'price'>('pop');
+  const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+
+  const toggleExpand = (key: string) =>
+    setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
 
   useEffect(() => {
     setConfirmDeleteId(null);
     setDistrictTab('overview');
+    setExpandedKeys({});
   }, [inspector?.id]);
 
   if (!inspector) return null;
@@ -267,30 +272,49 @@ export function InspectorCard() {
             ))}
           </div>
 
-          {/* 主要驱动因素（方向 + 强弱） */}
+          {/* 主要驱动因素（方向 + 强弱，单击展开完整文案） */}
           <div className="mt-3.5">
             <div className="mb-1.5 text-[11px] font-medium opacity-60">主要影响因素</div>
             <div className="space-y-1.5">
-              {inspector.factors.map((f, idx) => (
-                <div
-                  key={idx}
-                  className="flex items-center justify-between gap-2 rounded-xl bg-black/3 px-2.5 py-1.5 text-xs dark:bg-white/5"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      className={`h-2 w-2 shrink-0 rounded-full ${
-                        f.impact === 'positive'
-                          ? 'bg-emerald-500'
-                          : f.impact === 'negative'
-                            ? 'bg-rose-500'
-                            : 'bg-slate-400'
-                      }`}
-                    />
-                    <span className="truncate opacity-85">{f.label}</span>
-                  </div>
-                  <span className="shrink-0 text-[10px] font-medium opacity-60">{f.strength}</span>
-                </div>
-              ))}
+              {inspector.factors.map((f, idx) => {
+                const key = `factor-${idx}`;
+                const expanded = !!expandedKeys[key];
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => toggleExpand(key)}
+                    title={expanded ? '点击收起' : f.label}
+                    className={`flex w-full cursor-pointer justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition ${
+                      expanded ? 'items-start' : 'items-center'
+                    } ${isDark ? 'bg-white/5 hover:bg-white/10' : 'bg-black/[0.03] hover:bg-black/[0.06]'}`}
+                  >
+                    <div className={`flex min-w-0 gap-2 ${expanded ? 'items-start' : 'items-center'}`}>
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${expanded ? 'mt-1.5' : ''} ${
+                          f.impact === 'positive'
+                            ? 'bg-emerald-500'
+                            : f.impact === 'negative'
+                              ? 'bg-rose-500'
+                              : 'bg-slate-400'
+                        }`}
+                      />
+                      <span
+                        className={
+                          expanded
+                            ? 'whitespace-normal break-words leading-relaxed opacity-90'
+                            : 'truncate opacity-85'
+                        }
+                      >
+                        {f.label}
+                      </span>
+                    </div>
+                    <span className={`shrink-0 text-[10px] font-medium opacity-60 ${expanded ? 'mt-0.5' : ''}`}>
+                      {f.strength}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </>
@@ -329,15 +353,27 @@ export function InspectorCard() {
                           : isPrimary
                             ? 'bg-[#D97757]'
                             : 'bg-[#5B8DB8]';
+                  const srcKey = `flow-${idx}`;
+                  const srcExpanded = !!expandedKeys[srcKey];
+                  const routeText = `${src.fromLabel} → ${src.toLabel}`;
                   return (
-                    <div
+                    <button
                       key={`${src.fromLabel}-${src.toLabel}-${idx}`}
-                      className={`rounded-xl px-2.5 py-1.5 ${
-                        isDark ? 'bg-white/[0.045]' : 'bg-black/[0.028]'
+                      type="button"
+                      onClick={() => toggleExpand(srcKey)}
+                      title={srcExpanded ? '点击收起' : routeText}
+                      className={`w-full cursor-pointer rounded-xl px-2.5 py-1.5 text-left transition ${
+                        isDark
+                          ? 'bg-white/[0.045] hover:bg-white/[0.08]'
+                          : 'bg-black/[0.028] hover:bg-black/[0.055]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <div className="flex min-w-0 items-center gap-1.5">
+                      <div
+                        className={`flex justify-between gap-2 text-[11px] ${
+                          srcExpanded ? 'items-start' : 'items-center'
+                        }`}
+                      >
+                        <div className={`flex min-w-0 gap-1.5 ${srcExpanded ? 'items-start' : 'items-center'}`}>
                           <span
                             className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                               isPrimary
@@ -351,8 +387,14 @@ export function InspectorCard() {
                           >
                             {isPrimary ? '主要' : '次要'}
                           </span>
-                          <span className="truncate font-medium">
-                            {src.fromLabel} → {src.toLabel}
+                          <span
+                            className={
+                              srcExpanded
+                                ? 'whitespace-normal break-words font-medium leading-snug'
+                                : 'truncate font-medium'
+                            }
+                          >
+                            {routeText}
                           </span>
                         </div>
                         <span className="shrink-0 tabular-nums opacity-75">
@@ -369,7 +411,7 @@ export function InspectorCard() {
                           style={{ width: `${Math.max(4, Math.min(100, src.share))}%` }}
                         />
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>

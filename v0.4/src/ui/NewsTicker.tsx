@@ -37,6 +37,7 @@ export function NewsTicker() {
   const toggleCityCharts = useGameStore((s) => s.toggleCityCharts);
 
   const [openHistory, setOpenHistory] = useState(false);
+  const [newsExpanded, setNewsExpanded] = useState(false);
   const [chartTab, setChartTab] = useState<'pop' | 'price' | 'transit'>('pop');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -252,24 +253,45 @@ export function NewsTicker() {
       {latest && (
         <div className="pointer-events-auto relative mx-3 flex flex-col items-center">
           <div
-            className={`flex max-w-xl items-center gap-2.5 rounded-full border px-3.5 py-2 shadow-sm backdrop-blur-md transition-all ${glass}`}
+            className={`flex max-w-xl gap-2.5 border px-3.5 py-2 shadow-sm backdrop-blur-md transition-all ${
+              newsExpanded ? 'items-start rounded-2xl' : 'items-center rounded-full'
+            } ${glass}`}
           >
             <button
               type="button"
-              onClick={() => handleEventClick(latest)}
-              className="group flex min-w-0 items-center gap-2 text-left"
-              title="点击平滑定位至现场"
+              onClick={() => {
+                setNewsExpanded((v) => !v);
+                handleEventClick(latest);
+              }}
+              className={`group flex min-w-0 gap-2 text-left ${newsExpanded ? 'items-start' : 'items-center'}`}
+              title={newsExpanded ? '点击收起 / 定位至现场' : latest.message}
             >
-              <span className={`h-2 w-2 shrink-0 rounded-full ${SEVERITY_DOT[latest.severity]}`} />
-              <span className="shrink-0 rounded-md bg-black/5 px-1.5 py-0.5 text-[11px] font-medium dark:bg-white/10">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${newsExpanded ? 'mt-1.5' : ''} ${
+                  SEVERITY_DOT[latest.severity]
+                }`}
+              />
+              <span
+                className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${
+                  isDark ? 'bg-white/10' : 'bg-black/5'
+                }`}
+              >
                 {latest.tag}
                 {(latest.count ?? 1) > 1 ? ` ×${latest.count}` : ''}
               </span>
-              <span className="truncate text-xs leading-tight opacity-90 group-hover:underline">
+              <span
+                className={`text-xs opacity-90 group-hover:underline ${
+                  newsExpanded ? 'whitespace-normal break-words leading-relaxed' : 'truncate leading-tight'
+                }`}
+              >
                 {latest.message}
               </span>
               {latest.focusTarget && (
-                <MapPin className="h-3.5 w-3.5 shrink-0 opacity-45 transition-opacity group-hover:opacity-100" />
+                <MapPin
+                  className={`h-3.5 w-3.5 shrink-0 opacity-45 transition-opacity group-hover:opacity-100 ${
+                    newsExpanded ? 'mt-0.5' : ''
+                  }`}
+                />
               )}
             </button>
 

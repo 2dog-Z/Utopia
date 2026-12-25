@@ -237,7 +237,7 @@ export function DistrictPopover() {
             className="rounded-xl border border-current/12 px-2.5 py-1.5 text-left transition hover:border-sky-500/50 hover:bg-sky-500/5"
           >
             <div className="text-xs font-medium">{p.label}</div>
-            <div className="truncate text-[10px] opacity-55">{p.desc}</div>
+            <div className="whitespace-normal text-[10px] leading-snug opacity-55">{p.desc}</div>
           </button>
         ))}
       </div>
