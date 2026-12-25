@@ -1,12 +1,15 @@
-name: Deploy Utopia Demo to GitHub Pages
+name: Deploy Sealed Utopia Demo to GitHub Pages
 
+# 仅在正式封板发布 Release 或手动触发时部署在线 Demo，日常开发 push 不触发
 on:
-  push:
-    branches: ['main']
-    paths:
-      - 'v0.5/**'
-      - '.github/workflows/deploy-pages.yml'
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      version_dir:
+        description: '要部署的已封板版本目录（如 v0.4）'
+        required: false
+        default: 'v0.4'
 
 permissions:
   contents: read
@@ -17,12 +20,16 @@ concurrency:
   group: 'pages'
   cancel-in-progress: false
 
+env:
+  # 当前最新已封板版本目录（后续 v0.5 封板发布前统一更新此处）
+  SEALED_VERSION_DIR: ${{ github.event.inputs.version_dir || 'v0.4' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: v0.5
+        working-directory: ${{ env.SEALED_VERSION_DIR }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,7 +42,7 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Build production bundle
+      - name: Build sealed production bundle
         run: npm run build
 
       - name: Setup Pages
@@ -44,7 +51,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: v0.5/dist
+          path: ${{ env.SEALED_VERSION_DIR }}/dist
 
   deploy:
     environment:
