@@ -131,6 +131,7 @@ export class SimulationEngine {
   private edgeBufferCells: number;
   private terrain: TerrainSnapshot;
   private terrainVersion = 1;
+  private customCityName: string | null = null;
   private districtGrid: Int16Array;
 
   private tick = 0;
@@ -386,6 +387,29 @@ export class SimulationEngine {
         this.expandMap(cmd.forceSandbox);
         break;
       }
+      case 'RENAME_ENTITY': {
+        const trimmed = cmd.name.trim().slice(0, 24);
+        if (!trimmed) break;
+        if (cmd.kind === 'city') {
+          this.customCityName = trimmed;
+        } else if (cmd.kind === 'district' && cmd.id) {
+          const d = this.districts.find((item) => item.id === cmd.id);
+          if (d) d.name = trimmed;
+        } else if (cmd.kind === 'building' && cmd.id) {
+          const b = this.buildings.find((item) => item.id === cmd.id);
+          if (b) b.name = trimmed;
+        } else if (cmd.kind === 'road' && cmd.id) {
+          const r = this.roadEdges.find((item) => item.id === cmd.id);
+          if (r) r.name = trimmed;
+        } else if (cmd.kind === 'landmark' && cmd.id) {
+          const lm = this.landmarks.find((item) => item.id === cmd.id);
+          if (lm) lm.name = trimmed;
+        } else if (cmd.kind === 'transitLine' && cmd.id) {
+          const line = this.transitLines.find((item) => item.id === cmd.id);
+          if (line) line.name = trimmed;
+        }
+        break;
+      }
       case 'CREATE_DISTRICT': {
         this.pushUndoSnapshot();
         // 严格过滤掉已被占用的格子（实现贴边裁切零重叠）
@@ -451,6 +475,7 @@ export class SimulationEngine {
 
   private resetWithSeed(seed: number): void {
     this.seed = seed;
+    this.customCityName = null;
     this.rng = new SeededPRNG(seed);
     this.mapSize = BALANCE.map.defaultSize;
     this.terrain = generateTerrain(seed, this.mapSize, this.edgeBufferCells);
@@ -3861,7 +3886,7 @@ export class SimulationEngine {
       edgeBufferCells: this.edgeBufferCells,
       terrain: this.terrain,
       stats: {
-        cityName: `乌托邦 · #${this.seed % 10000}`,
+        cityName: this.customCityName ?? `乌托邦 · #${this.seed % 10000}`,
         seed: this.seed,
         population: totalPop,
         employed: totalEmp,
@@ -4251,6 +4276,7 @@ export class SimulationEngine {
     return {
       schemaVersion: WORLD_SCHEMA_VERSION,
       savedAt: new Date().toISOString(),
+      cityName: this.customCityName ?? undefined,
       seed: this.seed,
       prngState: this.rng.getState(),
       mapSize: this.mapSize,
@@ -4293,6 +4319,7 @@ export class SimulationEngine {
 
   public loadSave(save: SaveFileV1, clearUndo = true): void {
     this.seed = save.seed;
+    this.customCityName = save.cityName ?? null;
     this.rng = SeededPRNG.fromState(save.prngState);
     this.mapSize = save.mapSize;
     this.edgeBufferCells = save.edgeBufferCells;

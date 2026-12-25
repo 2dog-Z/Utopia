@@ -366,6 +366,7 @@ export interface HouseholdCohort {
 export interface SaveFileV1 {
   schemaVersion: number;
   savedAt: string;
+  cityName?: string;
   seed: number;
   prngState: [number, number, number, number];
   mapSize: number;
@@ -570,6 +571,12 @@ export type PlayerCommand =
       z: number;
       stationId?: string;
       landmarkId?: string;
+    }
+  | {
+      type: 'RENAME_ENTITY';
+      kind: 'city' | 'district' | 'building' | 'road' | 'landmark' | 'transitLine';
+      id?: string;
+      name: string;
     }
   | { type: 'EXPAND_MAP'; forceSandbox?: boolean }
   | { type: 'UNDO' }

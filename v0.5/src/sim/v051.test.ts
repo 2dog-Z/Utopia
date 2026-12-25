@@ -144,5 +144,25 @@ describe('v0.5.1 四级渐进扩图、离岸岛屿与 160×160 压力测试', ()
     expect(snap.buildings.length).toBeGreaterThan(10);
     // 24 步全量仿真（含快/中/慢时钟）在 160×160 下应在 3 秒内完成
     expect(elapsedMs).toBeLessThan(3000);
+
+    // 验证城市、片区、单体建筑与道路自定义重命名及存档持久化
+    engine.dispatch({ type: 'RENAME_ENTITY', kind: 'city', name: '理想之城' });
+    const d0 = snap.districts[0];
+    const b0 = snap.buildings[0];
+    const r0 = snap.roads[0];
+    engine.dispatch({ type: 'RENAME_ENTITY', kind: 'district', id: d0.id, name: '望江片区' });
+    engine.dispatch({ type: 'RENAME_ENTITY', kind: 'building', id: b0.id, name: '揽月公馆' });
+    engine.dispatch({ type: 'RENAME_ENTITY', kind: 'road', id: r0.id, name: '环海景观大道' });
+
+    const renamed = engine.getSnapshot();
+    expect(renamed.stats.cityName).toBe('理想之城');
+    expect(renamed.districts.find((d) => d.id === d0.id)?.name).toBe('望江片区');
+    expect(renamed.buildings.find((b) => b.id === b0.id)?.name).toBe('揽月公馆');
+    expect(renamed.roads.find((r) => r.id === r0.id)?.name).toBe('环海景观大道');
+
+    const saveAfterRename = engine.exportSave();
+    const loaded = new SimulationEngine(1);
+    loaded.loadSave(saveAfterRename, true);
+    expect(loaded.getSnapshot().stats.cityName).toBe('理想之城');
   });
 });

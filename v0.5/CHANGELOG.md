@@ -25,6 +25,9 @@
 - **轻快等比缩放、`+ / -` 缩放按钮与时段切换丝滑过渡动画（`src/engine/CameraRig.ts`, `src/engine/SceneRenderer.ts`, `src/ui/ViewportControls.tsx`）**：
   - 滚轮与触控板捏合改为按当前视距指数等比缩放（大幅加快大地图缩放响应），右侧控制条新增 `+` / `-` 快捷缩放按钮；
   - 手动切换「晨光 / 正午 / 暖黄昏 / 静谧夜景」时，统一接入平滑相位插值动画（约 0.9 秒丝滑过渡天色、太阳弧线、阴影与建筑灯火）。
+- **城市、片区、建筑、道路与地标自定义重命名 + 高对比度 16px Favicon（`src/sim/SimulationEngine.ts`, `src/ui/NewsTicker.tsx`, `src/ui/InspectorCard.tsx`, `public/favicon.svg`）**：
+  - 支持在左上角状态栏直接重命名城市名称，并在诊断卡内点击标题旁铅笔图标自定义重命名片区、单体建筑、道路与公建地标名称（自动持久化至存档）；
+  - 重绘深暮蓝圆角底 + 高对比 2.5D 白模与加粗轨交弧线的 `favicon.svg`，确保浏览器 16×16 标签页下清晰醒目。
 - **默认视角调整为 2.5D 微色白模 + 交通压力视图（`src/store/useGameStore.ts`, `src/engine/CameraRig.ts`）**：
   - 开局直接以 2.5D 立体建筑沙盘与平滑渐变的交通压力路网呈现，右侧可随时一键切换回 2D 平面或关闭交通压力图层。
 - **纯净白模道路 + 交通压力视角平滑顶点色渐变（`src/engine/RoadTransitLayer.ts`）**：

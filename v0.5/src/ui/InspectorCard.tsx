@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Building2,
+  Check,
   Move,
+  Pencil,
   Scaling,
   SlidersHorizontal,
   Trash2,
@@ -47,6 +49,8 @@ export function InspectorCard() {
   const [districtTab, setDistrictTab] = useState<'overview' | 'charts'>('overview');
   const [districtTrendTab, setDistrictTrendTab] = useState<'pop' | 'price'>('pop');
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
 
   const toggleExpand = (key: string) =>
     setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -55,6 +59,7 @@ export function InspectorCard() {
     setConfirmDeleteId(null);
     setDistrictTab('overview');
     setExpandedKeys({});
+    setRenaming(false);
   }, [inspector?.id]);
 
   if (!inspector) return null;
@@ -70,8 +75,83 @@ export function InspectorCard() {
       className={`fixed right-20 top-16 z-20 max-h-[calc(100vh-8.5rem)] w-80 overflow-y-auto rounded-2xl border p-4 shadow-lg backdrop-blur-md transition-all ${glass}`}
     >
       <div className="flex items-start justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold tracking-tight">{inspector.title}</h3>
+        <div className="min-w-0 flex-1">
+          {renaming &&
+          (inspector.kind === 'district' ||
+            inspector.kind === 'building' ||
+            inspector.kind === 'road' ||
+            inspector.kind === 'landmark') ? (
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                autoFocus
+                maxLength={24}
+                value={renameDraft}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Enter') {
+                    const next = renameDraft.trim();
+                    if (next) {
+                      dispatchCommand({
+                        type: 'RENAME_ENTITY',
+                        kind: inspector.kind as 'district' | 'building' | 'road' | 'landmark',
+                        id: inspector.id,
+                        name: next,
+                      });
+                    }
+                    setRenaming(false);
+                  } else if (e.key === 'Escape') {
+                    setRenaming(false);
+                  }
+                }}
+                className={`w-full rounded-lg border px-2 py-0.5 text-sm font-semibold outline-none focus:border-sky-500 ${
+                  isDark
+                    ? 'border-slate-600 bg-slate-800 text-white'
+                    : 'border-stone-300 bg-white text-slate-900'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const next = renameDraft.trim();
+                  if (next) {
+                    dispatchCommand({
+                      type: 'RENAME_ENTITY',
+                      kind: inspector.kind as 'district' | 'building' | 'road' | 'landmark',
+                      id: inspector.id,
+                      name: next,
+                    });
+                  }
+                  setRenaming(false);
+                }}
+                title="保存名称"
+                className="rounded-lg bg-sky-600 p-1 text-white transition hover:bg-sky-500"
+              >
+                <Check className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <h3 className="truncate text-sm font-semibold tracking-tight">{inspector.title}</h3>
+              {(inspector.kind === 'district' ||
+                inspector.kind === 'building' ||
+                inspector.kind === 'road' ||
+                inspector.kind === 'landmark') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenameDraft(inspector.title);
+                    setRenaming(true);
+                  }}
+                  title="自定义重命名"
+                  className="shrink-0 rounded p-0.5 opacity-40 transition hover:bg-black/5 hover:opacity-100"
+                >
+                  <Pencil className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          )}
           <p className="mt-0.5 text-[11px] opacity-60">{inspector.subtitle}</p>
         </div>
         <button

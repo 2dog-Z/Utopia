@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react';
 import {
   BarChart3,
+  Check,
   ChevronDown,
   ChevronUp,
   Download,
   MapPin,
   Maximize2,
   Newspaper,
+  Pencil,
   RefreshCw,
   Upload,
   Users,
@@ -40,6 +42,8 @@ export function NewsTicker() {
 
   const [openHistory, setOpenHistory] = useState(false);
   const [newsExpanded, setNewsExpanded] = useState(false);
+  const [renamingCity, setRenamingCity] = useState(false);
+  const [cityNameDraft, setCityNameDraft] = useState('');
   const [chartTab, setChartTab] = useState<'pop' | 'price' | 'transit'>('pop');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -94,16 +98,74 @@ export function NewsTicker() {
         <div
           className={`flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-full border px-3.5 py-2 shadow-sm backdrop-blur-md transition-colors ${glass}`}
         >
+          {renamingCity ? (
+            <div className="flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-teal-500" />
+              <input
+                type="text"
+                autoFocus
+                maxLength={20}
+                value={cityNameDraft}
+                onChange={(e) => setCityNameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Enter') {
+                    const next = cityNameDraft.trim();
+                    if (next) dispatchCommand({ type: 'RENAME_ENTITY', kind: 'city', name: next });
+                    setRenamingCity(false);
+                  } else if (e.key === 'Escape') {
+                    setRenamingCity(false);
+                  }
+                }}
+                className={`w-28 rounded-lg border px-1.5 py-0.5 text-xs font-semibold outline-none focus:border-sky-500 ${
+                  isDark
+                    ? 'border-slate-600 bg-slate-800 text-white'
+                    : 'border-stone-300 bg-white text-slate-900'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const next = cityNameDraft.trim();
+                  if (next) dispatchCommand({ type: 'RENAME_ENTITY', kind: 'city', name: next });
+                  setRenamingCity(false);
+                }}
+                title="保存城市名称"
+                className="rounded-full bg-sky-600 p-0.5 text-white transition hover:bg-sky-500"
+              >
+                <Check className="h-3 w-3" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={toggleCityCharts}
+                title="点击展开/收起城市供需与趋势图表"
+                className="flex items-center gap-2 rounded-full text-left transition hover:opacity-80"
+              >
+                <span className="h-2 w-2 rounded-full bg-teal-500" />
+                <span className="text-sm font-semibold tracking-tight">{snapshot.stats.cityName}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCityNameDraft(snapshot.stats.cityName);
+                  setRenamingCity(true);
+                }}
+                title="自定义重命名城市"
+                className="rounded-full p-0.5 opacity-40 transition hover:bg-black/5 hover:opacity-100"
+              >
+                <Pencil className="h-3 w-3" />
+              </button>
+            </div>
+          )}
           <button
             type="button"
             onClick={toggleCityCharts}
             title="点击展开/收起城市供需与趋势图表"
             className="flex items-center gap-2.5 rounded-full text-left transition hover:opacity-80"
           >
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-teal-500" />
-              <span className="text-sm font-semibold tracking-tight">{snapshot.stats.cityName}</span>
-            </div>
             <span className="text-xs opacity-40">|</span>
             <span className="text-xs opacity-75">{snapshot.simDateLabel}</span>
             <span className="hidden text-xs opacity-40 md:inline">|</span>
