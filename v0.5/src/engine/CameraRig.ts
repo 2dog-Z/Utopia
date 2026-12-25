@@ -78,6 +78,20 @@ export class CameraRig {
     this.desiredAzimuth = 0;
   }
 
+  public zoomIn(): void {
+    this.desiredDistance = Math.max(
+      BALANCE.camera.minDistance,
+      this.desiredDistance * 0.72,
+    );
+  }
+
+  public zoomOut(): void {
+    this.desiredDistance = Math.min(
+      this.maxDistance,
+      this.desiredDistance * 1.38,
+    );
+  }
+
   public setMapSize(mapSize: number): void {
     if (mapSize === this.currentMapSize) return;
     const expanded = mapSize > this.currentMapSize;
@@ -209,10 +223,13 @@ export class CameraRig {
 
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
-    const factor = e.ctrlKey ? 0.08 : 0.045;
+    // 按当前视距等比缩放（大幅提升 128/160 大地图缩放手感，拉近拉远同样轻快跟手）
+    const clampedDelta = Math.max(-180, Math.min(180, e.deltaY));
+    const sensitivity = e.ctrlKey ? 0.0055 : 0.0026;
+    const mul = Math.exp(clampedDelta * sensitivity);
     this.desiredDistance = Math.max(
       BALANCE.camera.minDistance,
-      Math.min(this.maxDistance, this.desiredDistance + e.deltaY * factor),
+      Math.min(this.maxDistance, this.desiredDistance * mul),
     );
   };
 

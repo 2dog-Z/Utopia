@@ -276,6 +276,8 @@ export function App() {
       <ViewportControls
         azimuthDeg={azimuthDeg}
         onResetNorth={() => rendererRef.current?.cameraRig.resetNorth()}
+        onZoomIn={() => rendererRef.current?.cameraRig.zoomIn()}
+        onZoomOut={() => rendererRef.current?.cameraRig.zoomOut()}
       />
     </div>
   );

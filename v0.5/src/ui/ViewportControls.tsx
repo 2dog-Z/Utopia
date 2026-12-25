@@ -7,7 +7,9 @@ import {
   Factory,
   Home,
   Layers,
+  Minus,
   Moon,
+  Plus,
   Sparkles,
   Store,
   Sun,
@@ -36,6 +38,8 @@ const MINI_BAR_COLOR: Record<SupplyDemandRow['key'], string> = {
 interface ViewportControlsProps {
   azimuthDeg: number;
   onResetNorth: () => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
 }
 
 const ATMOSPHERE_ICONS: Record<AtmospherePreset, typeof Sun> = {
@@ -53,7 +57,12 @@ const OVERLAY_KEYS: OverlayMode[] = ['none', 'traffic', 'price', 'industry', 'ed
  * - 热力图层与氛围光采用向左弹出的清爽折叠浮层
  * - 内置独立「地下地铁透视视图」一键开关
  */
-export function ViewportControls({ azimuthDeg, onResetNorth }: ViewportControlsProps) {
+export function ViewportControls({
+  azimuthDeg,
+  onResetNorth,
+  onZoomIn,
+  onZoomOut,
+}: ViewportControlsProps) {
   const viewMode = useGameStore((s) => s.viewMode);
   const toggleViewMode = useGameStore((s) => s.toggleViewMode);
   const undergroundMode = useGameStore((s) => s.undergroundMode);
@@ -353,6 +362,27 @@ export function ViewportControls({ azimuthDeg, onResetNorth }: ViewportControlsP
                 className="flex h-9 w-9 items-center justify-center rounded-xl opacity-70 transition hover:bg-black/5 hover:opacity-100"
               >
                 <EyeOff className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* 地图缩放 + / - 按钮 */}
+            <div className={`flex flex-col items-center gap-0.5 rounded-2xl border p-1 shadow-sm backdrop-blur-md ${glass}`}>
+              <button
+                type="button"
+                onClick={onZoomIn}
+                title="放大视图"
+                className="flex h-8 w-8 items-center justify-center rounded-xl opacity-75 transition hover:bg-black/5 hover:opacity-100"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+              <div className="h-px w-4 bg-current opacity-15" />
+              <button
+                type="button"
+                onClick={onZoomOut}
+                title="缩小视图"
+                className="flex h-8 w-8 items-center justify-center rounded-xl opacity-75 transition hover:bg-black/5 hover:opacity-100"
+              >
+                <Minus className="h-4 w-4" />
               </button>
             </div>
 

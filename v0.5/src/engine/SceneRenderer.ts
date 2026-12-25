@@ -857,11 +857,14 @@ export class SceneRenderer {
   private autoDayNight = true;
   /** 视觉昼夜循环相位（0=晨光, 0.25=正午, 0.50=暖黄昏, 0.75=静谧夜景），完全与仿真流速解耦 */
   private dayNightPhase = 0.25;
+  private targetDayNightPhase: number | null = null;
+  private initializedAtmosphere = false;
   private lastCycleIsDark = false;
   private onAutoAtmosphereCallback?: (preset: AtmospherePreset) => void;
 
   public setAutoDayNight(enabled: boolean): void {
     this.autoDayNight = enabled;
+    if (enabled) this.targetDayNightPhase = null;
   }
 
   public setOnAutoAtmosphere(cb: (preset: AtmospherePreset) => void): void {
@@ -926,32 +929,18 @@ export class SceneRenderer {
       dusk: 0.5,
       night: 0.75,
     };
-    if (!this.autoDayNight) {
-      this.dayNightPhase = phaseMap[preset];
+    const nextPhase = phaseMap[preset];
+    if (!this.initializedAtmosphere) {
+      this.initializedAtmosphere = true;
+      this.dayNightPhase = nextPhase;
+      this.targetDayNightPhase = null;
+      this.applyAtmosphereAtPhase(nextPhase);
+      return;
     }
-    const cfg = ATMOSPHERE_CONFIGS[preset];
-    this.lastCycleIsDark = cfg.isDark;
-    this.scene.background = new THREE.Color(cfg.bgHex);
-    this.scene.fog = new THREE.Fog(
-      cfg.fogHex,
-      Math.max(95, this.lastSyncedMapSize * 1.45),
-      Math.max(195, this.lastSyncedMapSize * 2.95),
-    );
-
-    this.sunLight.color.set(cfg.sunColor);
-    this.sunLight.intensity = cfg.sunIntensity;
-    this.sunLight.position.set(...cfg.sunPosition);
-
-    this.hemiLight.color.set(cfg.hemiSky);
-    this.hemiLight.groundColor.set(cfg.hemiGround);
-    this.hemiLight.intensity = cfg.hemiIntensity;
-
-    const warmIntensity = preset === 'night' ? 18 : preset === 'dusk' ? 6 : 0;
-    for (const pl of this.cityWarmLights) pl.intensity = warmIntensity;
-
-    this.terrainLayer.setAtmosphere(cfg.isDark);
-    this.buildingLayer.setAtmosphere(cfg.isDark, cfg.emissiveBoost);
-    this.roadTransitLayer.setAtmosphere(cfg.isDark);
+    if (!this.autoDayNight) {
+      // 手动切换时段时，通过平滑相位插值过渡天光、太阳弧线、阴影与建筑灯火（约 0.9 秒丝滑过渡）
+      this.targetDayNightPhase = nextPhase;
+    }
   }
 
   public setQuality(quality: QualityPreset): void {
@@ -1760,12 +1749,10 @@ export class SceneRenderer {
     this.cameraRig.resize(w, h);
   };
 
-  private updateDayNightCycle(dt: number): void {
-    if (!this.autoDayNight) return;
-    // 现实时间 240 秒（4 分钟）平滑循环一整天，加速仿真 4x 时绝不闪烁
-    this.dayNightPhase = (this.dayNightPhase + dt / 240) % 1;
+  private applyAtmosphereAtPhase(phase: number): void {
+    const wrapped = ((phase % 1) + 1) % 1;
     const order: AtmospherePreset[] = ['morning', 'noon', 'dusk', 'night'];
-    const scaled = this.dayNightPhase * 4;
+    const scaled = wrapped * 4;
     const idxA = Math.floor(scaled) % 4;
     const idxB = (idxA + 1) % 4;
     const t = scaled - Math.floor(scaled);
@@ -1783,6 +1770,12 @@ export class SceneRenderer {
     this.scene.background = bg;
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(fogCol);
+    } else {
+      this.scene.fog = new THREE.Fog(
+        fogCol,
+        Math.max(95, this.lastSyncedMapSize * 1.45),
+        Math.max(195, this.lastSyncedMapSize * 2.95),
+      );
     }
     this.sunLight.color.copy(sunCol);
     this.sunLight.intensity = a.sunIntensity + (b.sunIntensity - a.sunIntensity) * smoothT;
@@ -1799,7 +1792,7 @@ export class SceneRenderer {
     const warmTarget = Math.max(0, (emissive - 0.15) * 18);
     for (const pl of this.cityWarmLights) pl.intensity = warmTarget;
 
-    const isDarkNow = this.dayNightPhase >= 0.64 && this.dayNightPhase < 0.92;
+    const isDarkNow = wrapped >= 0.64 && wrapped < 0.92;
     this.buildingLayer.setAtmosphere(isDarkNow, emissive);
     if (isDarkNow !== this.lastCycleIsDark) {
       this.lastCycleIsDark = isDarkNow;
@@ -1807,10 +1800,36 @@ export class SceneRenderer {
       this.roadTransitLayer.setAtmosphere(isDarkNow);
     }
 
-    const nearestPreset = order[Math.round(scaled) % 4];
-    if (nearestPreset !== this.currentAtmosphere) {
-      this.currentAtmosphere = nearestPreset;
-      this.onAutoAtmosphereCallback?.(nearestPreset);
+    if (this.autoDayNight) {
+      const nearestPreset = order[Math.round(scaled) % 4];
+      if (nearestPreset !== this.currentAtmosphere) {
+        this.currentAtmosphere = nearestPreset;
+        this.onAutoAtmosphereCallback?.(nearestPreset);
+      }
+    }
+  }
+
+  private updateDayNightCycle(dt: number): void {
+    if (this.autoDayNight) {
+      // 现实时间 240 秒（4 分钟）平滑循环一整天，加速仿真 4x 时绝不闪烁
+      this.dayNightPhase = (this.dayNightPhase + dt / 240) % 1;
+      this.applyAtmosphereAtPhase(this.dayNightPhase);
+      return;
+    }
+
+    if (this.targetDayNightPhase !== null) {
+      // 手动切换时段：沿最短环路平滑过渡（如 正午 → 暖黄昏 → 静谧夜景）
+      let diff = this.targetDayNightPhase - this.dayNightPhase;
+      if (diff > 0.5) diff -= 1;
+      if (diff < -0.5) diff += 1;
+      if (Math.abs(diff) < 0.001) {
+        this.dayNightPhase = this.targetDayNightPhase;
+        this.targetDayNightPhase = null;
+      } else {
+        const step = 1 - Math.exp(-5.2 * dt);
+        this.dayNightPhase = ((this.dayNightPhase + diff * step) % 1 + 1) % 1;
+      }
+      this.applyAtmosphereAtPhase(this.dayNightPhase);
     }
   }
 
