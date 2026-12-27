@@ -115,6 +115,9 @@ export const PALETTE = {
 export interface AtmosphereConfig {
   label: string;
   bgHex: string;
+  skyTopHex: string;
+  skyMidHex: string;
+  skyHorizonHex: string;
   fogHex: string;
   sunColor: string;
   sunIntensity: number;
@@ -124,12 +127,16 @@ export interface AtmosphereConfig {
   hemiIntensity: number;
   isDark: boolean;
   emissiveBoost: number;
+  nightFactor: number;
 }
 
 export const ATMOSPHERE_CONFIGS: Record<AtmospherePreset, AtmosphereConfig> = {
   morning: {
     label: '晨光',
     bgHex: '#F2ECE4',
+    skyTopHex: '#DCE8F2',
+    skyMidHex: '#EDE9E4',
+    skyHorizonHex: '#F5EBDC',
     fogHex: '#F2ECE4',
     sunColor: '#FFF0D8',
     sunIntensity: 1.2,
@@ -139,10 +146,14 @@ export const ATMOSPHERE_CONFIGS: Record<AtmospherePreset, AtmosphereConfig> = {
     hemiIntensity: 0.85,
     isDark: false,
     emissiveBoost: 0.08,
+    nightFactor: 0.0,
   },
   noon: {
     label: '正午',
     bgHex: '#EFECE6',
+    skyTopHex: '#E5E9ED',
+    skyMidHex: '#ECEAE5',
+    skyHorizonHex: '#EFECE6',
     fogHex: '#EFECE6',
     sunColor: '#FFFFFF',
     sunIntensity: 1.3,
@@ -152,23 +163,65 @@ export const ATMOSPHERE_CONFIGS: Record<AtmospherePreset, AtmosphereConfig> = {
     hemiIntensity: 0.9,
     isDark: false,
     emissiveBoost: 0.0,
+    nightFactor: 0.0,
   },
   dusk: {
     label: '暖黄昏',
     bgHex: '#EEDFD3',
-    fogHex: '#EEDFD3',
+    skyTopHex: '#B8B7D4',
+    skyMidHex: '#E0C5C8',
+    skyHorizonHex: '#F4CEAD',
+    fogHex: '#EAD7C8',
     sunColor: '#FFBA82',
-    sunIntensity: 1.15,
+    sunIntensity: 1.18,
     sunPosition: [-52, 30, 38],
     hemiSky: '#D9C5D8',
     hemiGround: '#C4B0A2',
-    hemiIntensity: 0.78,
+    hemiIntensity: 0.8,
     isDark: false,
-    emissiveBoost: 0.35,
+    emissiveBoost: 0.3,
+    nightFactor: 0.14,
+  },
+  sunset: {
+    label: '暮霞夕阳',
+    bgHex: '#9E6884',
+    skyTopHex: '#43457A',
+    skyMidHex: '#A65F84',
+    skyHorizonHex: '#F28B66',
+    fogHex: '#B37282',
+    sunColor: '#FF7D52',
+    sunIntensity: 1.36,
+    sunPosition: [-66, 17, 42],
+    hemiSky: '#806EA8',
+    hemiGround: '#5A4359',
+    hemiIntensity: 0.92,
+    isDark: true,
+    emissiveBoost: 0.68,
+    nightFactor: 0.44,
+  },
+  blueHour: {
+    label: '蓝调时刻',
+    bgHex: '#253A66',
+    skyTopHex: '#17274D',
+    skyMidHex: '#274075',
+    skyHorizonHex: '#595585',
+    fogHex: '#2C4270',
+    sunColor: '#8BB4F0',
+    sunIntensity: 1.02,
+    sunPosition: [-38, 34, 34],
+    hemiSky: '#4E72BA',
+    hemiGround: '#1F3052',
+    hemiIntensity: 1.22,
+    isDark: true,
+    emissiveBoost: 0.96,
+    nightFactor: 0.78,
   },
   night: {
     label: '静谧夜景',
     bgHex: '#1E293B',
+    skyTopHex: '#131C2E',
+    skyMidHex: '#1B273C',
+    skyHorizonHex: '#24334C',
     fogHex: '#1E293B',
     sunColor: '#B8D0F0',
     sunIntensity: 1.05,
@@ -178,6 +231,7 @@ export const ATMOSPHERE_CONFIGS: Record<AtmospherePreset, AtmosphereConfig> = {
     hemiIntensity: 1.35,
     isDark: true,
     emissiveBoost: 1.1,
+    nightFactor: 1.0,
   },
 };
 

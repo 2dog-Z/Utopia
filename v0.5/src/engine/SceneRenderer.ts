@@ -908,15 +908,17 @@ export class SceneRenderer {
   private lastSyncedMapSize = 64;
   private currentAtmosphere: AtmospherePreset = 'noon';
   private autoDayNight = true;
-  /** 视觉昼夜循环相位（0=晨光, 0.25=正午, 0.50=暖黄昏, 0.75=静谧夜景），完全与仿真流速解耦 */
-  private dayNightPhase = 0.25;
-  private transitionStartPhase = 0.25;
+  /** 视觉昼夜循环相位（0=晨光, 1/6=正午, 2/6=暖黄昏, 3/6=暮霞夕阳, 4/6=蓝调时刻, 5/6=静谧夜景），完全与仿真流速解耦 */
+  private dayNightPhase = 1 / 6;
+  private transitionStartPhase = 1 / 6;
   private transitionDelta = 0;
   private transitionElapsed = 0;
   private transitionDuration = 2.2;
   private isTransitioningAtmosphere = false;
   private initializedAtmosphere = false;
   private onAutoAtmosphereCallback?: (preset: AtmospherePreset) => void;
+  private skyCanvas: HTMLCanvasElement | null = null;
+  private skyTex: THREE.CanvasTexture | null = null;
 
   public setAutoDayNight(enabled: boolean): void {
     this.autoDayNight = enabled;
@@ -996,10 +998,12 @@ export class SceneRenderer {
   public setAtmosphere(preset: AtmospherePreset): void {
     this.currentAtmosphere = preset;
     const phaseMap: Record<AtmospherePreset, number> = {
-      morning: 0.0,
-      noon: 0.25,
-      dusk: 0.5,
-      night: 0.75,
+      morning: 0 / 6,
+      noon: 1 / 6,
+      dusk: 2 / 6,
+      sunset: 3 / 6,
+      blueHour: 4 / 6,
+      night: 5 / 6,
     };
     const nextPhase = phaseMap[preset];
     if (!this.initializedAtmosphere) {
@@ -1887,25 +1891,48 @@ export class SceneRenderer {
     this.cameraRig.resize(w, h);
   };
 
+  private updateSkyGradientTexture(top: THREE.Color, mid: THREE.Color, horizon: THREE.Color): void {
+    if (!this.skyCanvas) {
+      this.skyCanvas = document.createElement('canvas');
+      this.skyCanvas.width = 2;
+      this.skyCanvas.height = 128;
+      this.skyTex = new THREE.CanvasTexture(this.skyCanvas);
+      this.skyTex.colorSpace = THREE.SRGBColorSpace;
+      this.scene.background = this.skyTex;
+    }
+    const ctx = this.skyCanvas.getContext('2d');
+    if (!ctx || !this.skyTex) return;
+    const grad = ctx.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0.0, `#${top.getHexString()}`);
+    grad.addColorStop(0.52, `#${mid.getHexString()}`);
+    grad.addColorStop(1.0, `#${horizon.getHexString()}`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 2, 128);
+    this.skyTex.needsUpdate = true;
+  }
+
   private applyAtmosphereAtPhase(phase: number): void {
     const wrapped = ((phase % 1) + 1) % 1;
-    const order: AtmospherePreset[] = ['morning', 'noon', 'dusk', 'night'];
-    const scaled = wrapped * 4;
-    const idxA = Math.floor(scaled) % 4;
-    const idxB = (idxA + 1) % 4;
+    const order: AtmospherePreset[] = ['morning', 'noon', 'dusk', 'sunset', 'blueHour', 'night'];
+    const n = order.length;
+    const scaled = wrapped * n;
+    const idxA = Math.floor(scaled) % n;
+    const idxB = (idxA + 1) % n;
     const t = scaled - Math.floor(scaled);
     const smoothT = t * t * (3 - 2 * t);
 
     const a = ATMOSPHERE_CONFIGS[order[idxA]];
     const b = ATMOSPHERE_CONFIGS[order[idxB]];
 
-    const bg = new THREE.Color(a.bgHex).lerp(new THREE.Color(b.bgHex), smoothT);
+    const skyTop = new THREE.Color(a.skyTopHex).lerp(new THREE.Color(b.skyTopHex), smoothT);
+    const skyMid = new THREE.Color(a.skyMidHex).lerp(new THREE.Color(b.skyMidHex), smoothT);
+    const skyHorizon = new THREE.Color(a.skyHorizonHex).lerp(new THREE.Color(b.skyHorizonHex), smoothT);
     const fogCol = new THREE.Color(a.fogHex).lerp(new THREE.Color(b.fogHex), smoothT);
     const sunCol = new THREE.Color(a.sunColor).lerp(new THREE.Color(b.sunColor), smoothT);
     const hemiSky = new THREE.Color(a.hemiSky).lerp(new THREE.Color(b.hemiSky), smoothT);
     const hemiGround = new THREE.Color(a.hemiGround).lerp(new THREE.Color(b.hemiGround), smoothT);
 
-    this.scene.background = bg;
+    this.updateSkyGradientTexture(skyTop, skyMid, skyHorizon);
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(fogCol);
     } else {
@@ -1930,16 +1957,15 @@ export class SceneRenderer {
     const warmTarget = Math.max(0, (emissive - 0.15) * 18);
     for (const pl of this.cityWarmLights) pl.intensity = warmTarget;
 
-    // 连续平滑夜色因子 nightFactor ∈ [0, 1]（晨光 0 → 正午 0 → 暖黄昏 0.14 → 静谧夜景 1.0），零单帧跳变
-    const nightKeys = [0.0, 0.0, 0.14, 1.0];
-    const nightFactor = nightKeys[idxA] + (nightKeys[idxB] - nightKeys[idxA]) * smoothT;
+    // 连续平滑夜色因子 nightFactor ∈ [0, 1]（晨光 0 → 正午 0 → 暖黄昏 0.14 → 暮霞夕阳 0.44 → 蓝调时刻 0.78 → 静谧夜景 1.0）
+    const nightFactor = a.nightFactor + (b.nightFactor - a.nightFactor) * smoothT;
     this.buildingLayer.setAtmosphereFactor(nightFactor, emissive);
     this.terrainLayer.setAtmosphereFactor(nightFactor);
     this.roadTransitLayer.setAtmosphereFactor(nightFactor);
     this.railLayer.setAtmosphereFactor(nightFactor);
 
     if (this.autoDayNight) {
-      const nearestPreset = order[Math.round(scaled) % 4];
+      const nearestPreset = order[Math.round(scaled) % n];
       if (nearestPreset !== this.currentAtmosphere) {
         this.currentAtmosphere = nearestPreset;
         this.onAutoAtmosphereCallback?.(nearestPreset);

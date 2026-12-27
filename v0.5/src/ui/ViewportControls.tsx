@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Building2,
   Bus,
+  CloudSun,
   Compass,
   Eye,
   EyeOff,
@@ -11,6 +12,7 @@ import {
   Layers,
   Minus,
   Moon,
+  MoonStar,
   Plus,
   Sparkles,
   Store,
@@ -47,7 +49,9 @@ interface ViewportControlsProps {
 const ATMOSPHERE_ICONS: Record<AtmospherePreset, typeof Sun> = {
   morning: Sunrise,
   noon: Sun,
-  dusk: Sunset,
+  dusk: CloudSun,
+  sunset: Sunset,
+  blueHour: MoonStar,
   night: Moon,
 };
 
