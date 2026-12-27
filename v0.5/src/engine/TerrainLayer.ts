@@ -745,20 +745,33 @@ export class TerrainLayer {
     this.setAtmosphereFactor(isDark ? 1 : 0);
   }
 
-  /** 连续昼夜插值因子 nightFactor ∈ [0, 1]，彻底消除昼夜切换单帧跳变 */
-  public setAtmosphereFactor(nightFactor: number): void {
+  /** 连续昼夜 + 暮霞夕阳 + 蓝调时刻三因子插值，水面映照晚霞橙红、蓝调深邃丝绒 */
+  public setAtmosphereFactor(nightFactor: number, sunsetFactor = 0, blueHourFactor = 0): void {
     const f = Math.max(0, Math.min(1, nightFactor));
+    const sf = Math.max(0, Math.min(1, sunsetFactor));
+    const bf = Math.max(0, Math.min(1, blueHourFactor));
     this.nightFactor = f;
     const lerpHex = (lightHex: string, darkHex: string, target: THREE.Color) => {
       target.set(lightHex).lerp(new THREE.Color(darkHex), f);
     };
 
     lerpHex(PALETTE.landBase, '#253245', this.landMaterial.color);
+    if (sf > 0.01) this.landMaterial.color.lerp(new THREE.Color('#D4A6A4'), sf * 0.58);
+    if (bf > 0.01) this.landMaterial.color.lerp(new THREE.Color('#283C68'), bf * 0.65);
+
     lerpHex(PALETTE.waterShallow, '#18334E', this.waterMaterial.color);
+    if (sf > 0.01) this.waterMaterial.color.lerp(new THREE.Color('#D9787E'), sf * 0.78);
+    if (bf > 0.01) this.waterMaterial.color.lerp(new THREE.Color('#1F3F7A'), bf * 0.72);
+
     lerpHex('#000000', '#0E243B', this.waterMaterial.emissive);
-    this.waterMaterial.emissiveIntensity = f * 0.55;
+    if (sf > 0.01) this.waterMaterial.emissive.lerp(new THREE.Color('#F57E56'), sf * 0.85);
+    if (bf > 0.01) this.waterMaterial.emissive.lerp(new THREE.Color('#28529E'), bf * 0.65);
+    this.waterMaterial.emissiveIntensity = f * 0.52 + sf * 0.36 + bf * 0.18;
+
     lerpHex(PALETTE.greenery, '#2A4743', this.parkMaterial.color);
+    if (sf > 0.01) this.parkMaterial.color.lerp(new THREE.Color('#8C6A75'), sf * 0.42);
     lerpHex('#B5CCB0', '#3A635A', this.treeMaterial.color);
+    if (sf > 0.01) this.treeMaterial.color.lerp(new THREE.Color('#A37574'), sf * 0.45);
     lerpHex('#F6F2EA', '#4B5C74', this.uniWallMaterial.color);
     lerpHex('#F6F2EA', '#4B5C74', this.uniWingFacadeMaterial.color);
     this.uniWingFacadeMaterial.emissiveIntensity = f * 0.72;

@@ -1963,10 +1963,13 @@ export class SceneRenderer {
     const warmTarget = Math.max(0, (emissive - 0.15) * 18);
     for (const pl of this.cityWarmLights) pl.intensity = warmTarget;
 
-    // 连续平滑夜色因子 nightFactor ∈ [0, 1]（晨光 0 → 正午 0 → 暖黄昏 0.14 → 暮霞夕阳 0.44 → 蓝调时刻 0.78 → 静谧夜景 1.0）
+    // 连续平滑夜色 + 暮霞夕阳 + 蓝调三因子（水面映晚霞、白模紫橙撞色、蓝调丝绒冷暖交响）
     const nightFactor = a.nightFactor + (b.nightFactor - a.nightFactor) * smoothT;
+    const sunsetFactor = a.sunsetFactor + (b.sunsetFactor - a.sunsetFactor) * smoothT;
+    const blueHourFactor = a.blueHourFactor + (b.blueHourFactor - a.blueHourFactor) * smoothT;
+    this.renderer.toneMappingExposure = 1.02 + sunsetFactor * 0.08 + blueHourFactor * 0.04;
     this.buildingLayer.setAtmosphereFactor(nightFactor, emissive);
-    this.terrainLayer.setAtmosphereFactor(nightFactor);
+    this.terrainLayer.setAtmosphereFactor(nightFactor, sunsetFactor, blueHourFactor);
     this.roadTransitLayer.setAtmosphereFactor(nightFactor);
     this.railLayer.setAtmosphereFactor(nightFactor);
 

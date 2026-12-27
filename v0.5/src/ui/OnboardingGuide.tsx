@@ -105,14 +105,36 @@ export function OnboardingGuide() {
     });
   }, [snapshot, ftueStep, ftueBaseline, setFtueStep]);
 
-  // 记录进入每一步时的交互计数快照，避免旧操作提前误触发
+  // 记录进入每一步时的交互计数快照，并清除上一步的完成态闪标
   useEffect(() => {
+    setStepCompletedFlash(false);
     initNonceRef.current = {
       cam: cameraMovedNonce,
       overlay: overlayToggledNonce,
       news: dailyNewsOpenedNonce,
     };
   }, [ftueStep]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 独立计时器：避免 stepCompletedFlash 变动触发主检测 effect 清理从而把 setTimeout 取消
+  useEffect(() => {
+    if (!stepCompletedFlash) return;
+    const timer = window.setTimeout(() => {
+      setStepCompletedFlash(false);
+      const latest = useGameStore.getState().snapshot;
+      if (latest) {
+        useGameStore.setState({
+          ftueBaseline: {
+            roads: latest.roads.length,
+            districts: latest.districts.length,
+            buildings: latest.buildings.length,
+            pop: latest.stats.population,
+          },
+        });
+      }
+      advanceFtueStep();
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [stepCompletedFlash, advanceFtueStep]);
 
   // 2. 首次进入纯欣赏模式时给出 3.5 秒轻量退出提示
   useEffect(() => {
@@ -159,23 +181,6 @@ export function OnboardingGuide() {
 
     if (achieved) {
       setStepCompletedFlash(true);
-      const timer = window.setTimeout(() => {
-        setStepCompletedFlash(false);
-        // 更新基准以便下一步精确判断真实变化
-        const latest = useGameStore.getState().snapshot;
-        if (latest) {
-          useGameStore.setState({
-            ftueBaseline: {
-              roads: latest.roads.length,
-              districts: latest.districts.length,
-              buildings: latest.buildings.length,
-              pop: latest.stats.population,
-            },
-          });
-        }
-        advanceFtueStep();
-      }, 650);
-      return () => window.clearTimeout(timer);
     }
   }, [
     ftueStep,
@@ -188,7 +193,6 @@ export function OnboardingGuide() {
     overlayToggledNonce,
     dailyNewsOpenedNonce,
     stepCompletedFlash,
-    advanceFtueStep,
   ]);
 
   // 4. 5 个独立成长节点情境微提示（仅在主线完成后、且当前无其他浮窗打扰时触发）
