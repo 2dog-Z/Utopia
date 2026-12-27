@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   Factory,
+  HelpCircle,
   Home,
   Layers,
   Minus,
@@ -82,6 +83,8 @@ export function ViewportControls({
   const togglePureView = useGameStore((s) => s.togglePureView);
   const snapshot = useGameStore((s) => s.snapshot);
   const toggleCityCharts = useGameStore((s) => s.toggleCityCharts);
+  const helpOpen = useGameStore((s) => s.helpOpen);
+  const setHelpOpen = useGameStore((s) => s.setHelpOpen);
 
   const [openMenu, setOpenMenu] = useState<'none' | 'overlay' | 'atmosphere'>('none');
   const [hoverRowKey, setHoverRowKey] = useState<SupplyDemandRow['key'] | null>(null);
@@ -336,8 +339,21 @@ export function ViewportControls({
 
           {/* 竖排按钮组 */}
           <div className="flex flex-col items-center gap-2">
-            {/* 纯欣赏 + 画质 + 氛围光 + 热力图 */}
+            {/* 帮助 + 纯欣赏 + 画质 + 氛围光 + 热力图 */}
             <div className={`flex flex-col items-center gap-1 rounded-2xl border p-1 shadow-sm backdrop-blur-md ${glass}`}>
+              <button
+                type="button"
+                onClick={() => setHelpOpen(!helpOpen)}
+                title="玩法帮助与引导重播"
+                className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                  helpOpen
+                    ? 'bg-sky-500/18 text-sky-600 dark:text-sky-300'
+                    : 'opacity-70 hover:bg-black/5 hover:opacity-100'
+                }`}
+              >
+                <HelpCircle className="h-4 w-4" />
+              </button>
+
               <button
                 type="button"
                 onClick={() => setOpenMenu((m) => (m === 'overlay' ? 'none' : 'overlay'))}

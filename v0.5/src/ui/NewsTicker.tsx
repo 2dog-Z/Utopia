@@ -39,11 +39,13 @@ export function NewsTicker() {
   const openCityCharts = useGameStore((s) => s.cityChartsOpen);
   const setOpenCityCharts = useGameStore((s) => s.setCityChartsOpen);
   const toggleCityCharts = useGameStore((s) => s.toggleCityCharts);
+  const markDailyNewsOpened = useGameStore((s) => s.markDailyNewsOpened);
 
   const [openHistory, setOpenHistory] = useState(false);
   const [newsExpanded, setNewsExpanded] = useState(false);
   const [renamingCity, setRenamingCity] = useState(false);
   const [cityNameDraft, setCityNameDraft] = useState('');
+  const [importError, setImportError] = useState<string | null>(null);
   const [chartTab, setChartTab] = useState<'pop' | 'price' | 'transit'>('pop');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -70,10 +72,15 @@ export function NewsTicker() {
       try {
         const parsed = JSON.parse(String(reader.result)) as SaveFileV1;
         if (parsed && typeof parsed.seed === 'number' && Array.isArray(parsed.districts)) {
+          setImportError(null);
           importSaveFile(parsed);
+        } else {
+          setImportError('存档文件结构不完整，请确认导入的是 Utopia 导出的 .json 存档');
+          window.setTimeout(() => setImportError(null), 4500);
         }
       } catch {
-        // 忽略非法 JSON
+        setImportError('无法解析该存档文件（JSON 格式损坏），当前城市未受影响');
+        window.setTimeout(() => setImportError(null), 4500);
       }
     };
     reader.readAsText(file);
@@ -146,6 +153,16 @@ export function NewsTicker() {
               >
                 <span className="h-2 w-2 rounded-full bg-teal-500" />
                 <span className="text-sm font-semibold tracking-tight">{snapshot.stats.cityName}</span>
+                {snapshot.cityCharacterTag && (
+                  <span
+                    className={`hidden rounded-full px-2 py-0.5 text-[10px] font-medium xl:inline ${
+                      isDark ? 'bg-white/10 text-slate-300' : 'bg-stone-900/[0.06] text-slate-600'
+                    }`}
+                    title="中性城市气质名片（无评分、无强制考核）"
+                  >
+                    {snapshot.cityCharacterTag}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
@@ -262,6 +279,12 @@ export function NewsTicker() {
             />
           </div>
         </div>
+
+        {importError && (
+          <div className="mt-2 rounded-xl border border-rose-500/35 bg-rose-500/12 px-3 py-1.5 text-[11px] font-medium text-rose-600 shadow-sm backdrop-blur-md">
+            {importError}
+          </div>
+        )}
 
         {/* 城市供需与趋势看板抽屉 */}
         {openCityCharts && (
@@ -402,7 +425,13 @@ export function NewsTicker() {
 
             <button
               type="button"
-              onClick={() => setOpenHistory((v) => !v)}
+              onClick={() => {
+                setOpenHistory((v) => {
+                  const next = !v;
+                  if (next) markDailyNewsOpened();
+                  return next;
+                });
+              }}
               className="ml-1 flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] opacity-60 transition hover:bg-black/5 hover:opacity-100"
               title="展开《城市日报》"
             >

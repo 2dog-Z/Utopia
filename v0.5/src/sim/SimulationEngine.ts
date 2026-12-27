@@ -4029,6 +4029,53 @@ export class SimulationEngine {
     ];
   }
 
+  /**
+   * 中性无分值「城市气质名片」：
+   * 根据城市真实风貌与交通/产业特征自然生成，不设综合评分或隐藏 KPI，平等鼓励精致小镇与多中心都市。
+   */
+  private computeCityCharacterTag(totalPop: number, totalJobs: number): string {
+    const uniCount = this.landmarks.filter((l) => l.kind === 'university').length;
+    const parkCount = this.landmarks.filter((l) => l.kind === 'park').length;
+    const activeMetro = this.transitLines.filter((l) => l.mode === 'metro' && l.stationIds.length >= 2).length;
+    const extFreight = this.railStations.filter((s) => s.kind === 'freight' && s.connectedToExternal).length;
+    const avgVc =
+      this.roadEdges.length > 0
+        ? this.roadEdges.reduce((s, e) => s + e.vcRatio, 0) / this.roadEdges.length
+        : 0;
+    const indBuildings = this.buildings.filter((b) => b.category === 'industrial' && b.lifecycle !== 'vacant').length;
+    const offComBuildings = this.buildings.filter(
+      (b) => (b.category === 'office' || b.category === 'commercial') && b.lifecycle !== 'vacant',
+    ).length;
+    const totalActive = Math.max(1, this.buildings.filter((b) => b.lifecycle !== 'vacant').length);
+    const highCount = this.buildings.filter(
+      (b) => b.lifecycle !== 'vacant' && ARCHETYPE_SPECS[b.archetype]?.isHighDensity,
+    ).length;
+    const avgGreen =
+      this.districts.length > 0
+        ? this.districts.reduce((s, d) => s + d.targetRatios.greenery, 0) / this.districts.length
+        : 0;
+
+    if (uniCount >= 1 && offComBuildings / totalActive >= 0.25) {
+      return totalPop < 2200 ? '书香大学镇' : '科创大学城';
+    }
+    if (extFreight >= 1 || (indBuildings / totalActive >= 0.32 && totalJobs >= 300)) {
+      return totalPop < 2200 ? '精致工坊镇' : '制造物流重镇';
+    }
+    if (activeMetro >= 2 || (activeMetro >= 1 && highCount / totalActive >= 0.45 && totalPop >= 2500)) {
+      return '轨交活力都会';
+    }
+    if (highCount / totalActive < 0.28 && avgVc < 0.65 && (parkCount >= 1 || avgGreen >= 0.14)) {
+      return '绿意宜居慢城';
+    }
+    if (totalPop < 1800 && avgVc < 0.72) {
+      return '静谧滨水小镇';
+    }
+    if (offComBuildings / totalActive >= 0.48) {
+      return '商办活力新城';
+    }
+    return '产城平衡新城';
+  }
+
   public getSnapshot(): RenderSnapshot {
     const nodeMap = new Map(this.roadNodes.map((n) => [n.id, n]));
     const roads: RoadSegmentRenderItem[] = [];
@@ -4150,6 +4197,7 @@ export class SimulationEngine {
       simDateLabel: this.simDateLabel(),
       mapSize: this.mapSize,
       cityTier: getCityTierForSize(this.mapSize),
+      cityCharacterTag: this.computeCityCharacterTag(totalPop, totalJobs),
       terrainVersion: this.terrainVersion,
       edgeBufferCells: this.edgeBufferCells,
       terrain: this.terrain,
@@ -4304,6 +4352,79 @@ export class SimulationEngine {
       if (!d) return null;
       const extNodes = this.computeExternalConnectedNodes();
       const roadStatus = this.getDistrictRoadStatus(d, extNodes);
+      const distBuildings = this.buildings.filter((b) => b.districtId === d.id);
+      const resCap = distBuildings
+        .filter((b) => b.category === 'residential' && b.lifecycle !== 'vacant')
+        .reduce((s, b) => s + b.capacity, 0);
+      const vacantCount = distBuildings.filter((b) => b.lifecycle === 'vacant').length;
+      const occupancy = resCap > 0 ? d.population / resCap : 0;
+      const nearbyMaxVc = this.roadEdges.reduce((mx, e) => {
+        const a = this.roadNodes.find((n) => n.id === e.fromNodeId);
+        const b = this.roadNodes.find((n) => n.id === e.toNodeId);
+        if (!a || !b) return mx;
+        const midX = (a.x + b.x) / 2;
+        const midZ = (a.z + b.z) / 2;
+        if (Math.hypot(midX - d.center[0], midZ - d.center[1]) <= 12) {
+          return Math.max(mx, e.vcRatio);
+        }
+        return mx;
+      }, 0);
+
+      let statusSummary: InspectorData['statusSummary'];
+      if (!roadStatus.hasRoadAccess) {
+        statusSummary = {
+          status: '尚未通车',
+          reason: '片区周边缺少连通道路，建筑无法施工与入住',
+          suggestion: '用「修路」将道路延伸至片区边缘即可开始生长',
+          tone: 'warning',
+        };
+      } else if (!roadStatus.connectedToExternal) {
+        statusSummary = {
+          status: '外部断联',
+          reason: '本区道路未接通地图边缘外部公路，新人口与建材暂无法流入',
+          suggestion: '将道路接回通往地图边缘的主干道（或暂停态按 Ctrl+Z 撤销）',
+          tone: 'warning',
+        };
+      } else if (distBuildings.length === 0) {
+        statusSummary = {
+          status: '等待开发',
+          reason: '片区已通车，建筑正在分批选址生长（暂停态下不会施工）',
+          suggestion: '确认底栏处于 1x/2x 运行态，稍候十余秒即可看到首批建筑长出',
+          tone: 'info',
+        };
+      } else if (distBuildings.length >= 3 && vacantCount / distBuildings.length >= 0.32) {
+        statusSummary = {
+          status: '空置偏高',
+          reason: '当前周边岗位或住房需求偏弱，部分建筑处于空置待入驻状态',
+          suggestion: '可补充就业/居住配套，或等待建筑随市场自然降密回调',
+          tone: 'warning',
+        };
+      } else if (nearbyMaxVc >= 0.92) {
+        statusSummary = {
+          status: '周边交通偏紧',
+          reason: `临近主干道压力达 ${nearbyMaxVc.toFixed(2)}，轻度影响通勤与就业吸引力`,
+          suggestion: '点击拥堵道路查看车流来源，可升级车道、改环岛或增开公交/地铁',
+          tone: 'warning',
+        };
+      } else if (resCap > 0 && occupancy >= 0.86) {
+        statusSummary = {
+          status: '已接近饱和',
+          reason: `现有住房入住率达 ${Math.round(occupancy * 100)}%，人气旺盛`,
+          suggestion:
+            d.density === 'low' && !d.policies.includes('height_limit')
+              ? '可保持精致低密风貌，也可在周边划新片区或切高密并通轨交承接增量'
+              : '可保持当前稳态，或向外延展新路与片区承接更多居民',
+          tone: 'positive',
+        };
+      } else {
+        statusSummary = {
+          status: '稳态运行',
+          reason: '片区人口、岗位与空间容量协调平稳（稳定不等于停滞失败）',
+          suggestion: '无需强制扩建，可自由欣赏、微调功能比例或开拓新特色片区',
+          tone: 'positive',
+        };
+      }
+
       const connWarning = !roadStatus.hasRoadAccess
         ? [
             {
@@ -4334,6 +4455,7 @@ export class SimulationEngine {
                 ? '已自动配置社区小学与绿地'
                 : '初期成长中'
         }`,
+        statusSummary,
         metrics: [
           { label: '市场均价', value: `¥${d.avgPrice.toFixed(1)}万/㎡`, trend: d.avgPrice > 5 ? 'up' : 'flat' },
           { label: '常住人口', value: d.population.toLocaleString() },

@@ -286,6 +286,13 @@ export interface InspectorData {
   id: string;
   title: string;
   subtitle: string;
+  /** v0.5.2-ftue 三段式直白诊断（当前状态 → 实际原因 → 可选解决方向） */
+  statusSummary?: {
+    status: string;
+    reason: string;
+    suggestion: string;
+    tone: 'positive' | 'info' | 'warning';
+  };
   metrics: Array<{ label: string; value: string; trend?: 'up' | 'down' | 'flat' }>;
   factors: InspectorFactor[];
   districtDetails?: DistrictSnapshot;
@@ -483,6 +490,8 @@ export interface RenderSnapshot {
   simDateLabel: string;
   mapSize: number;
   cityTier: CityTier;
+  /** 中性无分值城市气质名片（平等鼓励精致小镇与多中心都市） */
+  cityCharacterTag: string;
   terrainVersion: number;
   /** Worker 优化标记：若为 true 表示本帧省略了静态 elevation/water 数组，由主线程从缓存回填 */
   terrainStaticOmitted?: boolean;

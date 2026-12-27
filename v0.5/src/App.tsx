@@ -3,8 +3,10 @@ import { SceneRenderer } from './engine/SceneRenderer';
 import { useGameStore } from './store/useGameStore';
 import { BottomToolbar } from './ui/BottomToolbar';
 import { DistrictPopover } from './ui/DistrictPopover';
+import { HelpModal } from './ui/HelpModal';
 import { InspectorCard } from './ui/InspectorCard';
 import { NewsTicker } from './ui/NewsTicker';
+import { OnboardingGuide } from './ui/OnboardingGuide';
 import { TransitLinesPanel } from './ui/TransitLinesPanel';
 import { ViewportControls } from './ui/ViewportControls';
 
@@ -108,8 +110,17 @@ export function App() {
           inspectEntity(kind, id);
         }
       },
+      onRoadDraftStepChange: (step, mode) => {
+        useGameStore.getState().setRoadDraftState(step, mode);
+      },
     });
-    renderer.cameraRig.setOnAzimuthChange((deg) => setAzimuthDeg(deg));
+    renderer.cameraRig.setOnAzimuthChange((deg) => {
+      setAzimuthDeg(deg);
+      useGameStore.getState().markCameraMoved();
+    });
+    const containerEl = containerRef.current;
+    const handleWheelTrack = () => useGameStore.getState().markCameraMoved();
+    containerEl.addEventListener('wheel', handleWheelTrack, { passive: true });
     renderer.setOnAutoAtmosphere((preset) => {
       useGameStore.getState().setAtmosphere(preset, true);
     });
@@ -118,6 +129,7 @@ export function App() {
     if (cur) renderer.syncSnapshot(cur);
 
     return () => {
+      containerEl.removeEventListener('wheel', handleWheelTrack);
       renderer.dispose();
       rendererRef.current = null;
     };
@@ -293,9 +305,17 @@ export function App() {
       <ViewportControls
         azimuthDeg={azimuthDeg}
         onResetNorth={() => rendererRef.current?.cameraRig.resetNorth()}
-        onZoomIn={() => rendererRef.current?.cameraRig.zoomIn()}
-        onZoomOut={() => rendererRef.current?.cameraRig.zoomOut()}
+        onZoomIn={() => {
+          rendererRef.current?.cameraRig.zoomIn();
+          useGameStore.getState().markCameraMoved();
+        }}
+        onZoomOut={() => {
+          rendererRef.current?.cameraRig.zoomOut();
+          useGameStore.getState().markCameraMoved();
+        }}
       />
+      <OnboardingGuide />
+      <HelpModal />
     </div>
   );
 }

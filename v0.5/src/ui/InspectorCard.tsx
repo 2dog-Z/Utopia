@@ -164,6 +164,29 @@ export function InspectorCard() {
         </button>
       </div>
 
+      {/* v0.5.2-ftue 三段式直白诊断（当前状态 → 实际原因 → 可选解决方向） */}
+      {inspector.statusSummary && (
+        <div
+          className={`mt-2.5 rounded-xl border px-2.5 py-2 text-[11px] leading-relaxed ${
+            inspector.statusSummary.tone === 'warning'
+              ? isDark
+                ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+                : 'border-amber-300/80 bg-amber-50/90 text-amber-900'
+              : inspector.statusSummary.tone === 'positive'
+                ? isDark
+                  ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-200'
+                  : 'border-emerald-200/90 bg-emerald-50/80 text-emerald-900'
+                : isDark
+                  ? 'border-sky-500/25 bg-sky-500/10 text-sky-200'
+                  : 'border-sky-200/90 bg-sky-50/80 text-sky-900'
+          }`}
+        >
+          <div className="font-semibold">当前状态：{inspector.statusSummary.status}</div>
+          <div className="mt-0.5 opacity-85">原因：{inspector.statusSummary.reason}</div>
+          <div className="mt-0.5 opacity-80">方向：{inspector.statusSummary.suggestion}</div>
+        </div>
+      )}
+
       {/* 片区卡顶部轻量分段切换：概览 | 供需图表（严格跟随游戏内昼夜主题，绝不受系统暗色模式串色） */}
       {inspector.districtDetails && (
         <div

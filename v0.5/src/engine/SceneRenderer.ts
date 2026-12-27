@@ -157,6 +157,7 @@ export class SceneRenderer {
     z: number,
     rotation?: number,
   ) => void;
+  private onRoadDraftStepCallback?: (step: 0 | 1 | 2, mode: 'road' | 'rail' | null) => void;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -571,6 +572,7 @@ export class SceneRenderer {
       z: number,
       rotation?: number,
     ) => void;
+    onRoadDraftStepChange?: (step: 0 | 1 | 2, mode: 'road' | 'rail' | null) => void;
   }): void {
     this.onPickCallback = cbs.onPick;
     this.onPickEmptyCallback = cbs.onPickEmpty;
@@ -584,6 +586,16 @@ export class SceneRenderer {
     this.onConnectTransitCallback = cbs.onConnectTransit;
     this.onPlaceLandmarkCallback = cbs.onPlaceLandmark;
     this.onMoveEntityCallback = cbs.onMoveEntity;
+    this.onRoadDraftStepCallback = cbs.onRoadDraftStepChange;
+  }
+
+  private emitRoadDraftStep(): void {
+    const mode = this.isLinearBuildMode()
+      ? this.activeTool === 'rail'
+        ? 'rail'
+        : 'road'
+      : null;
+    this.onRoadDraftStepCallback?.(this.roadStep, mode);
   }
 
   private isLinearBuildMode(): boolean {
@@ -694,6 +706,7 @@ export class SceneRenderer {
     this.clearRoadPreviewMesh();
     this.cancelTransitDraft();
     this.cancelEntityDrag();
+    this.emitRoadDraftStep();
   }
 
   public cancelEntityDrag(): void {
@@ -1608,6 +1621,7 @@ export class SceneRenderer {
           this.roadP0 = dragOrigin;
           this.roadP1 = p1;
           this.roadStep = 2;
+          this.emitRoadDraftStep();
           this.roadStartMarker.position.set(dragOrigin[0], 0.3, dragOrigin[1]);
           this.roadStartMarker.visible = true;
           this.roadCtrlMarker.position.set(p1[0], 0.32, p1[1]);
@@ -1631,6 +1645,7 @@ export class SceneRenderer {
         if (this.roadStep === 0) {
           this.roadP0 = this.snapLinearNetwork(hit) ?? hit;
           this.roadStep = 1;
+          this.emitRoadDraftStep();
           this.roadStartMarker.position.set(this.roadP0[0], 0.3, this.roadP0[1]);
           this.roadStartMarker.visible = true;
           this.roadCtrlMarker.visible = false;
@@ -1642,6 +1657,7 @@ export class SceneRenderer {
           }
           this.roadP1 = p1;
           this.roadStep = 2;
+          this.emitRoadDraftStep();
           this.roadCtrlMarker.position.set(p1[0], 0.32, p1[1]);
           this.roadCtrlMarker.visible = true;
           this.renderRoadPreview(this.roadP0, undefined, p1, false);

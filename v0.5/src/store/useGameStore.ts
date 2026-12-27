@@ -29,6 +29,31 @@ export interface CameraFlyTarget {
   nonce: number;
 }
 
+export type ContextTipId =
+  | 'first_congestion'
+  | 'first_metro_ready'
+  | 'first_freight_need'
+  | 'first_lifecycle'
+  | 'first_tier_unlock';
+
+function readFtueAutoStartPref(): boolean {
+  try {
+    const raw = window.localStorage.getItem('utopia.ftue.autoStart');
+    if (raw === '0') return false;
+  } catch {
+    // 忽略无痕模式或非浏览器环境
+  }
+  return true;
+}
+
+function writeFtueAutoStartPref(val: boolean): void {
+  try {
+    window.localStorage.setItem('utopia.ftue.autoStart', val ? '1' : '0');
+  } catch {
+    // 忽略
+  }
+}
+
 interface GameStoreState {
   driver: SimulationDriver;
   snapshot: RenderSnapshot | null;
@@ -55,6 +80,19 @@ interface GameStoreState {
   movingEntity: { kind: 'building' | 'landmark'; id: string } | null;
   overlapPrompt: DistrictOverlapInfo | null;
   flyTarget: CameraFlyTarget | null;
+
+  /** v0.5.2-ftue 三层新手体验、永久帮助与三点修路阶段提示状态 */
+  ftueAutoStart: boolean;
+  ftueStep: number | null;
+  ftueBaseline: { roads: number; districts: number; buildings: number; pop: number } | null;
+  ftueContextTip: ContextTipId | null;
+  ftueSeenContextTips: ContextTipId[];
+  helpOpen: boolean;
+  roadDraftStep: 0 | 1 | 2;
+  roadDraftMode: 'road' | 'rail' | null;
+  dailyNewsOpenedNonce: number;
+  overlayToggledNonce: number;
+  cameraMovedNonce: number;
 
   /** 自动记忆上次使用的片区预设与比例（即划即用，非阻塞） */
   lastPresetRatios: ZoneRatioMap;
@@ -99,6 +137,18 @@ interface GameStoreState {
   importSaveFile: (save: SaveFileV1) => void;
   createNewMap: () => void;
   getEditingDistrict: () => DistrictSnapshot | null;
+
+  setFtueAutoStart: (enabled: boolean) => void;
+  setFtueStep: (step: number | null) => void;
+  advanceFtueStep: () => void;
+  skipAllFtue: () => void;
+  restartFtue: (startStep?: number) => void;
+  triggerContextTip: (tip: ContextTipId) => void;
+  dismissContextTip: () => void;
+  setHelpOpen: (open: boolean) => void;
+  setRoadDraftState: (step: 0 | 1 | 2, mode: 'road' | 'rail' | null) => void;
+  markDailyNewsOpened: () => void;
+  markCameraMoved: () => void;
 }
 
 const workerDriver = new WorkerDriver();
@@ -129,6 +179,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   movingEntity: null,
   overlapPrompt: null,
   flyTarget: null,
+  ftueAutoStart: readFtueAutoStartPref(),
+  ftueStep: readFtueAutoStartPref() ? 0 : null,
+  ftueBaseline: null,
+  ftueContextTip: null,
+  ftueSeenContextTips: [],
+  helpOpen: false,
+  roadDraftStep: 0,
+  roadDraftMode: null,
+  dailyNewsOpenedNonce: 0,
+  overlayToggledNonce: 0,
+  cameraMovedNonce: 0,
   lastPresetRatios: { ...DISTRICT_PRESETS[0].ratios },
   lastPresetDensity: DISTRICT_PRESETS[0].density,
 
@@ -195,7 +256,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set((s) => ({ atmosphere, autoDayNight: fromAutoCycle ? s.autoDayNight : false })),
   setAutoDayNight: (autoDayNight) => set({ autoDayNight }),
   toggleAutoDayNight: () => set((s) => ({ autoDayNight: !s.autoDayNight })),
-  setOverlay: (overlay) => set({ overlay }),
+  setOverlay: (overlay) =>
+    set((s) => ({ overlay, overlayToggledNonce: s.overlayToggledNonce + 1 })),
   setQuality: (quality) => set({ quality }),
   togglePureView: () => set((s) => ({ pureView: !s.pureView })),
 
@@ -378,13 +440,29 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   importSaveFile: (save) => {
     get().driver.dispatch({ type: 'LOAD_SAVE', save });
     void saveAutoCity(save);
-    set({ inspector: null, editingDistrictId: null, overlapPrompt: null });
+    const isMature = (save.buildings?.length ?? 0) >= 12 || (save.tick ?? 0) >= 60;
+    set((s) => ({
+      inspector: null,
+      editingDistrictId: null,
+      overlapPrompt: null,
+      ftueStep: isMature ? null : s.ftueAutoStart ? 0 : null,
+      ftueBaseline: null,
+      ftueContextTip: null,
+    }));
   },
 
   createNewMap: () => {
     const nextSeed = Math.floor(Date.now() % 1000000) + 1000;
     get().driver.dispatch({ type: 'NEW_MAP', seed: nextSeed });
-    set({ inspector: null, editingDistrictId: null, overlapPrompt: null });
+    set((s) => ({
+      inspector: null,
+      editingDistrictId: null,
+      overlapPrompt: null,
+      ftueStep: s.ftueAutoStart ? 0 : null,
+      ftueBaseline: null,
+      ftueContextTip: null,
+      ftueSeenContextTips: [],
+    }));
   },
 
   getEditingDistrict: () => {
@@ -392,4 +470,64 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (!snapshot || !editingDistrictId) return null;
     return snapshot.districts.find((d) => d.id === editingDistrictId) ?? null;
   },
+
+  setFtueAutoStart: (enabled) => {
+    writeFtueAutoStartPref(enabled);
+    set({ ftueAutoStart: enabled });
+  },
+
+  setFtueStep: (step) => set({ ftueStep: step }),
+
+  advanceFtueStep: () =>
+    set((s) => {
+      if (s.ftueStep === null) return s;
+      const next = s.ftueStep + 1;
+      return { ftueStep: next >= 7 ? null : next };
+    }),
+
+  skipAllFtue: () => set({ ftueStep: null, ftueContextTip: null }),
+
+  restartFtue: (startStep = 0) =>
+    set((s) => {
+      const snap = s.snapshot;
+      return {
+        helpOpen: false,
+        ftueStep: startStep,
+        ftueContextTip: null,
+        ftueBaseline: snap
+          ? {
+              roads: snap.roads.length,
+              districts: snap.districts.length,
+              buildings: snap.buildings.length,
+              pop: snap.stats.population,
+            }
+          : null,
+      };
+    }),
+
+  triggerContextTip: (tip) =>
+    set((s) => {
+      if (s.ftueStep !== null || s.ftueContextTip !== null || s.ftueSeenContextTips.includes(tip)) {
+        return s;
+      }
+      return {
+        ftueContextTip: tip,
+        ftueSeenContextTips: [...s.ftueSeenContextTips, tip],
+      };
+    }),
+
+  dismissContextTip: () => set({ ftueContextTip: null }),
+
+  setHelpOpen: (open) => set({ helpOpen: open }),
+
+  setRoadDraftState: (step, mode) =>
+    set((s) =>
+      s.roadDraftStep === step && s.roadDraftMode === mode
+        ? s
+        : { roadDraftStep: step, roadDraftMode: mode },
+    ),
+
+  markDailyNewsOpened: () => set((s) => ({ dailyNewsOpenedNonce: s.dailyNewsOpenedNonce + 1 })),
+
+  markCameraMoved: () => set((s) => ({ cameraMovedNonce: s.cameraMovedNonce + 1 })),
 }));
