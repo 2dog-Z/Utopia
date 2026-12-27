@@ -906,6 +906,7 @@ export class SceneRenderer {
   }
 
   private lastSyncedMapSize = 64;
+  private lastSyncedSeed: number | null = null;
   private currentAtmosphere: AtmospherePreset = 'noon';
   private autoDayNight = true;
   /** 视觉昼夜循环相位（0=晨光, 1/6=正午, 2/6=暖黄昏, 3/6=暮霞夕阳, 4/6=蓝调时刻, 5/6=静谧夜景），完全与仿真流速解耦 */
@@ -931,6 +932,11 @@ export class SceneRenderer {
 
   public syncSnapshot(snapshot: RenderSnapshot): void {
     this.latestSnapshot = snapshot;
+    if (this.lastSyncedSeed !== null && snapshot.stats.seed !== this.lastSyncedSeed) {
+      // 切换新地图或导入新存档时，镜头自动平滑回到新地图中心，避免停留在旧大地图边缘空白处
+      this.cameraRig.flyTo(0, 0);
+    }
+    this.lastSyncedSeed = snapshot.stats.seed;
     if (snapshot.mapSize !== this.lastSyncedMapSize) {
       this.lastSyncedMapSize = snapshot.mapSize;
       this.cameraRig.setMapSize(snapshot.mapSize);

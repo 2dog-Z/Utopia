@@ -87,7 +87,11 @@ export function OnboardingGuide() {
   // 1. 首次快照抵达时初始化基准计数；若载入的是成熟存档，自动静默隐藏开局主线
   useEffect(() => {
     if (!snapshot || ftueStep === null || ftueBaseline !== null) return;
+    // 若用户刚点击「随机新种子地图」，等新地图（tick <= 2）到达后再绑定基准，避免被旧成熟快照误关
     if (snapshot.buildings.length >= 16 || snapshot.tick >= 80) {
+      if (snapshot.tick >= 80 && ftueStep === 0) {
+        return;
+      }
       setFtueStep(null);
       return;
     }

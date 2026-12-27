@@ -73,7 +73,13 @@ self.onmessage = (e: MessageEvent<WorkerInMessage>) => {
   if (msg.type === 'INIT') {
     engine = new SimulationEngine(msg.seed ?? 20260401);
     if (msg.save) {
-      engine.loadSave(msg.save, true);
+      try {
+        engine.loadSave(msg.save, true);
+      } catch {
+        // 若本地 IndexedDB 旧存档结构异常或损坏，安全回退为全新默认城市，绝不白屏卡死
+        engine = new SimulationEngine(msg.seed ?? 20260401);
+        post({ type: 'AUTOSAVE', save: engine.exportSave() });
+      }
     }
     lastSentTerrainVersion = -1;
     postSnapshot(engine.getSnapshot());
@@ -89,6 +95,17 @@ self.onmessage = (e: MessageEvent<WorkerInMessage>) => {
       engine.dispatch(msg.command);
       restartTimer();
       postSnapshot(engine.getSnapshot());
+      return;
+    }
+    if (msg.command.type === 'NEW_MAP' || msg.command.type === 'LOAD_SAVE') {
+      try {
+        engine.dispatch(msg.command);
+      } catch {
+        // 导入损坏存档时保持当前引擎状态，不崩溃 Worker
+      }
+      lastSentTerrainVersion = -1;
+      postSnapshot(engine.getSnapshot());
+      post({ type: 'AUTOSAVE', save: engine.exportSave() });
       return;
     }
     engine.dispatch(msg.command);
