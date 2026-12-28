@@ -60,6 +60,9 @@ export function OnboardingGuide() {
   const inspector = useGameStore((s) => s.inspector);
   const editingDistrictId = useGameStore((s) => s.editingDistrictId);
   const transformingDistrictId = useGameStore((s) => s.transformingDistrictId);
+  const overlapPrompt = useGameStore((s) => s.overlapPrompt);
+  const undergroundMode = useGameStore((s) => s.undergroundMode);
+  const busViewMode = useGameStore((s) => s.busViewMode);
   const helpOpen = useGameStore((s) => s.helpOpen);
   const setHelpOpen = useGameStore((s) => s.setHelpOpen);
 
@@ -339,6 +342,7 @@ export function OnboardingGuide() {
     !helpOpen &&
     !editingDistrictId &&
     !transformingDistrictId &&
+    !overlapPrompt &&
     !isLinearTool;
 
   const showContextCard =
@@ -347,13 +351,17 @@ export function OnboardingGuide() {
     !helpOpen &&
     !editingDistrictId &&
     !transformingDistrictId &&
+    !overlapPrompt &&
     !isLinearTool;
+
+  // 统一置于顶部新闻条正下方（地下地铁/公交视图有状态条时自动顺移），彻底避免遮挡底栏及所有子工具胶囊
+  const topAnchorClass = undergroundMode || busViewMode ? 'top-[106px]' : 'top-[68px]';
 
   return (
     <>
       {/* 1. 三点修路 / 铺轨实时阶段微提示 */}
       {showLinearHint && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-20 flex justify-center px-4">
+        <div className={`pointer-events-none fixed inset-x-0 ${topAnchorClass} z-20 flex justify-center px-4`}>
           <div
             className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[11px] font-medium shadow-md backdrop-blur-md transition-all ${glass}`}
           >
@@ -380,9 +388,9 @@ export function OnboardingGuide() {
       {showMainCard && (() => {
         const meta = steps[ftueStep] ?? steps[0];
         return (
-          <div className="pointer-events-none fixed inset-x-0 bottom-[76px] z-20 flex justify-center px-4">
+          <div className={`pointer-events-none fixed inset-x-0 ${topAnchorClass} z-20 flex justify-center px-4`}>
             <div
-              className={`pointer-events-auto w-full max-w-[390px] rounded-2xl border p-3.5 shadow-xl backdrop-blur-xl transition-all ${glass}`}
+              className={`pointer-events-auto w-full max-w-[368px] rounded-2xl border p-3 shadow-xl backdrop-blur-xl transition-all ${glass}`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-1.5">
@@ -468,9 +476,9 @@ export function OnboardingGuide() {
       {showContextCard && (() => {
         const meta = CONTEXT_TIP_META[ftueContextTip!];
         return (
-          <div className="pointer-events-none fixed inset-x-0 bottom-[76px] z-20 flex justify-center px-4">
+          <div className={`pointer-events-none fixed inset-x-0 ${topAnchorClass} z-20 flex justify-center px-4`}>
             <div
-              className={`pointer-events-auto w-full max-w-[375px] rounded-2xl border p-3.5 shadow-xl backdrop-blur-xl ${glass}`}
+              className={`pointer-events-auto w-full max-w-[360px] rounded-2xl border p-3 shadow-xl backdrop-blur-xl ${glass}`}
             >
               <div className="flex items-start justify-between gap-2">
                 <span className="rounded-full bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold text-teal-600">

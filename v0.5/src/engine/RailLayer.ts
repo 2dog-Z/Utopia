@@ -213,26 +213,26 @@ export class RailLayer {
     c.height = size;
     const ctx = c.getContext('2d')!;
 
-    // 1. 浅暖纸灰路基边带（更纤细利落）
-    ctx.fillStyle = '#E8E3D9';
+    // 1. 浅暖纸灰路基边带（极轻柔和贴纸）
+    ctx.fillStyle = '#EEEAE2';
     ctx.fillRect(0, 0, size, size);
 
-    // 两侧极细外描边
-    ctx.fillStyle = '#B5AFA3';
-    ctx.fillRect(14, 0, 8, size);
-    ctx.fillRect(size - 22, 0, 8, size);
+    // 两侧柔和浅灰细描边
+    ctx.fillStyle = '#C9C4BB';
+    ctx.fillRect(14, 0, 7, size);
+    ctx.fillRect(size - 21, 0, 7, size);
 
-    // 2. 中央图例轨道槽（经典地图黑白相间长虚线：每 128px 一完整周期，黑白更修长清晰）
+    // 2. 中央图例轨道槽（高德风格「浅灰 ↔ 纯白」相间长虚线：每 128px 一完整周期）
     const bandX = 42;
     const bandW = size - 84;
-    ctx.fillStyle = '#8A857C';
-    ctx.fillRect(bandX - 8, 0, bandW + 16, size);
+    ctx.fillStyle = '#C2BDB4';
+    ctx.fillRect(bandX - 6, 0, bandW + 12, size);
 
     const period = 128;
     for (let y = 0; y < size; y += period) {
-      ctx.fillStyle = '#858077';
+      ctx.fillStyle = '#B7B2A9';
       ctx.fillRect(bandX, y, bandW, period / 2);
-      ctx.fillStyle = '#FAF7F0';
+      ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(bandX, y + period / 2, bandW, period / 2);
     }
 
